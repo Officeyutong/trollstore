@@ -15,14 +15,18 @@ Detailed technical write-ups:
 
 ## Installing TrollStore
 
-On a stock (non-jailbroken) iOS 26 device, sideload the injected TrollStore Helper installer IPA with a developer certificate (AltStore / Sideloadly / Xcode), launch it, and use the bundled TrollStore installer. The installer carries an exploit-signed helper slice and installs TrollStore as a system app.
+> **Important: sideload tool compatibility**
+>
+> `TrollStoreInstaller.ipa` is a Pwnify-style fat-slice installer that depends on the injected helper slice retaining its iOS 26.x CoreTrust CMS signature and privileged entitlements. It is intended for **direct installation of the pre-signed IPA without re-signing** (for example, in the test VM via `apps.install`).
+>
+> It does **not** work with AltStore, Sideloadly, Xcode, or similar tools. Those tools re-sign every Mach-O slice in the app bundle with your Apple developer certificate, which replaces the helper slice's CoreTrust CMS signature and strips the privileged entitlements (`platform-application`, `com.apple.private.security.no-sandbox`, `com.apple.private.persona-mgmt`, etc.) that the installer needs. A stock-device installation path through mainstream sideload tools is **not** provided by this release.
 
 Release assets:
 
-- `TrollStore.tar` – TrollStore 3.0.0 app archive (used by the installer / updates)
-- `TrollStore_300.ipa` – TrollStore 3.0.0 app bundle as an IPA
-- `TrollHelperApp_300.ipa` – TrollStore Helper / PersistenceHelper with embedded root helper and bundled `TrollStore.tar`
-- `TrollStoreInstaller.ipa` – Pwnify-style injected installer (victim app + exploit-signed helper slice + bundled `TrollStore.tar`); sideload with a developer certificate on stock devices
+- `TrollStore.tar` – TrollStore 3.0.0 app archive (used by an existing TrollStore / installer; do not re-sign)
+- `TrollStore_300.ipa` – TrollStore 3.0.0 app bundle as an IPA (for direct installation by a helper or test VM; do not re-sign)
+- `TrollHelperApp_300.ipa` – TrollStore Helper / PersistenceHelper with embedded root helper and bundled `TrollStore.tar` (pre-signed; do not re-sign)
+- `TrollStoreInstaller.ipa` – Pwnify-style injected installer (victim app + exploit-signed helper slice + bundled `TrollStore.tar`); **direct-install only, not compatible with AltStore/Sideloadly/Xcode re-signing**
 
 For a full explanation of the vulnerability, version bounds (iOS 26.0–26.7.5 vulnerable, iOS 27.0 first fixed), and the productization pipeline, see the write-ups above.
 

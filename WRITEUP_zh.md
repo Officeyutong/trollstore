@@ -26,7 +26,7 @@
 - 重建 `trollstorehelper`，用 `ct261_sign` 替换旧的 fastPathSign；
 - 内置已签名 `ldid`，重签 `TrollStore.app`、`PersistenceHelper`、`trollstorehelper`；
 - 重建 `TrollHelper/PersistenceHelper`（内嵌 root helper + 内置 `TrollStore.tar`）；
-- 复刻 Pwnify 的 fat-slice 注入方案，用于未越狱普通设备的引导安装；
+- 复刻 Pwnify 的 fat-slice 注入方案，用于不重签二进制路径下的直接安装验证；AltStore/Sideloadly/Xcode 会重签所有 slice，因此不兼容；
 - 版本号升至 **3.0.0**。
 
 在 iPhone 13 iOS 26.1 VM 上，我们验证了完整链路：
@@ -217,13 +217,22 @@ libmis 26.1 的 `CTEvaluateAMFICodeSignatureCMS_MaxDigestType`（`0x1b9db50bc`�
 - 修改 `Shared/TSListControllerShared.m`：优先使用 app bundle 内置的 `TrollStore.tar`，没有才回退 GitHub 下载；`Resources/TrollStore.tar` 已放入我们 26.x 签名的 TrollStore.app；
 - 二进制使用 TrollHelper entitlements + `ct261_sign` 签名。
 
-### 4.5 未越狱普通设备安装：Pwnify 风格 fat-slice 注入
+### 4.5 Pwnify 风格 fat-slice 注入（直接安装，不支持重签名 sideload）
 
 - 使用 `inject_fat.py` 把 exploit 签名的 PersistenceHelper（arm64 slice）注入到受害者 App 的主二进制 fat 容器中；
-- 外层 App 由用户用开发者证书（AltStore/Sideloadly/Xcode）sideload；
 - 启动时内核加载 exploit 签名的 helper slice，AMFI/TXM 依据我们的 CoreTrust 签名放行，并授予 `platform-application` / `no-sandbox` / `persona-mgmt` / `MobileInstallationHelperService` 等 entitlements；
 - helper UI 使用内置 `TrollStore.tar`，通过内嵌 root helper 安装 TrollStore 为系统 App；
 - 之后所有 IPA 由 TrollStore 的 `trollstorehelper` 使用内置 ldid + `ct261_sign` 重新签名并安装。
+
+**关键限制（sideload 工具兼容性）**：该机制要求 helper slice 的 26.x CoreTrust CMS 签名和特权 entitlements 原样保留，因此只适用于**不重签主二进制**的直接安装路径（例如测试 VM 的 `apps.install`，或任何保留原签名的安装方式）。
+
+它**不兼容 AltStore / Sideloadly / Xcode 等主流 sideload 工具**：
+
+- 这些工具会用用户的 Apple 开发者证书重签整个 app bundle 的所有 Mach-O slice；AltStore 使用的 AltSign `ldid` 会遍历 fat 容器的每个 slice 并重建 CodeDirectory/CMS，覆盖 helper slice 的 CoreTrust 签名；
+- 重签后 helper 只保留 provisioning profile 允许的 entitlements，不再拥有 `platform-application`、`com.apple.private.security.no-sandbox`、`com.apple.private.persona-mgmt`、`MobileInstallationHelperService` 等特权；
+- 此外，普通开发者签名 App 处于沙箱中，无法通过 `posix_spawn` 执行外部 helper（VM 实测返回 `EPERM`/1），因此也无法采用“外层普通 App 释放并启动内嵌 helper”的替代方案。
+
+因此当前 release 的 `TrollStoreInstaller.ipa` 只能用于直接安装未重签的 IPA（如 VM 验证）；主流 sideload 工具下的未越狱设备引导安装尚未解决，需要额外的安装器漏洞或其它不重签路径。
 
 ---
 
@@ -258,14 +267,14 @@ libmis 26.1 的 `CTEvaluateAMFICodeSignatureCMS_MaxDigestType`（`0x1b9db50bc`�
 3. 启动 com.ts3.test，截图显示蓝屏 `TS3 TEST OK`，无新增 TXM 错误；
 4. 重建的 TrollHelper/PersistenceHelper 安装并启动，UI 显示 TrollStore Helper；
 5. 内嵌 root helper `install-trollstore /tmp/TrollStore.tar` 成功安装 TrollStore（`[installTrollStore] installApp => 0`）；
-6. 最终注入版安装器 `TrollStoreInstaller.ipa`（3.0.0 helper slice + 内置 `TrollStore.tar`）安装并启动后，UI tree 显示 `TrollStore Helper` / `TrollStore, Installed, 3.0.0` / `Refresh App Registrations` / `Register Persistence Helper`；运行安装器内嵌 root helper `install-trollstore <bundle>/TrollStore.tar` 返回 `[installTrollStore] installApp => 0`，证明 fat-slice 注入与内置 tar 安装链路在 26.1 上有效。
+6. 最终注入版安装器 `TrollStoreInstaller.ipa`（3.0.0 helper slice + 内置 `TrollStore.tar`）通过 `apps.install` 直接安装（未重签）并启动后，UI tree 显示 `TrollStore Helper` / `TrollStore, Installed, 3.0.0` / `Refresh App Registrations` / `Register Persistence Helper`；运行安装器内嵌 root helper `install-trollstore <bundle>/TrollStore.tar` 返回 `[installTrollStore] installApp => 0`，证明 fat-slice 注入与内置 tar 安装链路在 26.1 上有效。注意：该测试**没有**模拟 AltStore/Sideloadly 的重签过程，不能证明这些工具下的兼容性（见 4.5 与 6 节）。
 
 ---
 
 ## 6. 局限与注意事项
 
 1. **VM AMFI 被 boot-args 关闭**：内核 AMFI 的最终放行在 VM 中无法直接观察，我们通过 kext K52 栈布局的 `harness_macho` 和 TXM 对签名的实际接受情况间接验证；真机/关闭 `amfi_get_out_of_my_way` 的 VM 上仍建议做最终确认。
-2. **未越狱设备安装需要开发者证书**：普通设备必须通过 AltStore/Sideloadly/Xcode 等方式 sideload 注入版安装器（或使用企业证书等），这是 iOS 平台限制，不是 CoreTrust 漏洞能绕过的。
+2. **主流 sideload 工具会重签并破坏 helper**：`TrollStoreInstaller.ipa` 依赖 helper slice 的 26.x CMS 与特权 entitlements。AltStore/Sideloadly/Xcode 会对整个 app bundle 的所有 Mach-O slice 重新签名，覆盖 CMS 并移除特权 entitlements，因此该 IPA **不能通过这些工具安装**。当前 release 只支持不重签的直接安装路径（如测试 VM 的 `apps.install`）；普通未越狱设备的免越狱引导安装仍需额外的安装器漏洞或其它不重签路径，尚未解决。
 3. **27.x 不支持**：27.0 起 AMFI 已改用 cmsBlob 三段式 + signer-index 过滤；所有 27.x 版本（27.0/27.0.1/27.2/27.3）均不适用。
 4. **Entitlements**：TrollStore.app、helper、ldid、TrollHelper 均使用 ldid 生成 XML + DER entitlements；`ct261_sign` 完整保留 special blobs，AMFI fast path 会设置 `CS_ENTITLEMENTS_VALIDATED`，随后按 DER entitlements 生效。
 5. **研究用途**：本仓库和 release 仅用于安全研究、互操作性与个人设备测试；请遵守当地法律。
@@ -293,7 +302,7 @@ libmis 26.1 的 `CTEvaluateAMFICodeSignatureCMS_MaxDigestType`（`0x1b9db50bc`�
 
 - `ct261_sign` 要求输入是 thin 64-bit Mach-O，且 ldid 生成的 CodeDirectory 为 SHA-256（hashType=2、hashSize=32）、page size 4096、`codeLimit == LC_CODE_SIGNATURE.dataoff`；它保留 requirements、XML/DER entitlements 等 special blobs，并重算 CD 页哈希。`ldid -Hsha256` 生成的正是这种结构；
 - `trollstorehelper` 在调用 `ct261_sign_macho` 前用 ChOma 的 `fat_find_preferred_slice` 提取首选 slice，因此也能处理 fat 二进制（会丢弃其他 slice，与原 TrollStore 行为一致）；
-- `inject_fat.py` 的 Pwnify 风格注入属于安装器封装：它把 helper 的 arm64 slice 注入 victim 的 fat 容器，依赖签名工具/系统加载时的 slice 选择行为，而不是 CoreTrust 漏洞本身；不同设备架构可能需要调整 slice 选择。
+- `inject_fat.py` 的 Pwnify 风格注入属于安装器封装：它把 helper 的 arm64 slice 注入 victim 的 fat 容器，依赖系统加载时的 slice 选择行为，而不是 CoreTrust 漏洞本身；不同设备架构可能需要调整 slice 选择。该封装本身不解决 AltStore/Sideloadly/Xcode 重签所有 slice 的问题（见 4.5）。
 
 **边界与有效期**：
 

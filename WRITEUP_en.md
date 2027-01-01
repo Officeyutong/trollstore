@@ -26,7 +26,7 @@ We also productized TrollStore:
 - Rebuilt `trollstorehelper`, replacing the old fastPathSign with `ct261_sign`;
 - Bundled a signed `ldid`; re-signed `TrollStore.app`, `PersistenceHelper`, and `trollstorehelper`;
 - Rebuilt `TrollHelper/PersistenceHelper` (embedded root helper + bundled `TrollStore.tar`);
-- Replicated the Pwnify-style fat-slice injection for bootstrap installation on stock devices;
+- Replicated the Pwnify-style fat-slice injection for direct-install validation without re-signing; it is not compatible with AltStore/Sideloadly/Xcode, which re-sign every slice;
 - Bumped the version to **3.0.0**.
 
 On an iPhone 13 iOS 26.1 VM we verified the complete chain:
@@ -216,13 +216,22 @@ Based on TrollStore 2.1.1 source:
 - `Shared/TSListControllerShared.m`: prefer a bundled `TrollStore.tar` in the app bundle, falling back to GitHub download only if absent; `Resources/TrollStore.tar` contains our 26.x-signed TrollStore.app;
 - Binary signed with TrollHelper entitlements + `ct261_sign`.
 
-### 4.5 Stock-device installation: Pwnify-style fat-slice injection
+### 4.5 Pwnify-style fat-slice injection (direct install, not compatible with re-signing sideload tools)
 
 - `inject_fat.py` injects the exploit-signed PersistenceHelper (arm64 slice) into the victim app's main fat binary;
-- The outer app is sideloaded by the user with a developer certificate (AltStore/Sideloadly/Xcode);
 - On launch, the kernel loads the exploit-signed helper slice; AMFI/TXM accepts it based on our CoreTrust signature and grants `platform-application` / `no-sandbox` / `persona-mgmt` / `MobileInstallationHelperService` entitlements;
 - The helper UI uses the bundled `TrollStore.tar` and installs TrollStore as a system app through the embedded root helper;
 - Afterwards, all IPAs are re-signed and installed by TrollStore's `trollstorehelper` using the bundled ldid + `ct261_sign`.
+
+**Critical limitation (sideload tool compatibility)**: this mechanism requires the helper slice to retain its iOS 26.x CoreTrust CMS signature and privileged entitlements unchanged, so it only works for **direct installation paths that do not re-sign the main binary** (for example, the test VM via `apps.install`, or any install path that preserves the original signature).
+
+It is **not compatible with mainstream sideload tools such as AltStore, Sideloadly, or Xcode**:
+
+- Those tools re-sign every Mach-O slice in the app bundle with the user's Apple developer certificate. AltStore's AltSign `ldid` walks every slice of a fat container and rebuilds the CodeDirectory/CMS, overwriting the helper slice's CoreTrust signature.
+- After re-signing, the helper only keeps the entitlements allowed by the provisioning profile and no longer has `platform-application`, `com.apple.private.security.no-sandbox`, `com.apple.private.persona-mgmt`, `MobileInstallationHelperService`, etc.
+- In addition, a normal developer-signed app is sandboxed and cannot execute an external helper via `posix_spawn` (measured on the VM: returns `EPERM`/1). The alternative "normal outer app extracts and launches an embedded helper" approach therefore does not work either.
+
+Consequently, the current release's `TrollStoreInstaller.ipa` is only usable for direct installation of the pre-signed IPA (as in the VM verification); stock-device bootstrap through mainstream sideload tools remains unsolved and would require an additional installer vulnerability or another non-re-signing install path.
 
 ---
 
@@ -257,14 +266,14 @@ Based on TrollStore 2.1.1 source:
 3. Launching com.ts3.test shows a blue screen with `TS3 TEST OK`, no new TXM errors;
 4. Rebuilt TrollHelper/PersistenceHelper installs and launches; UI shows TrollStore Helper;
 5. Embedded root helper `install-trollstore /tmp/TrollStore.tar` installs TrollStore successfully (`[installTrollStore] installApp => 0`);
-6. The final injected installer `TrollStoreInstaller.ipa` (3.0.0 helper slice + bundled `TrollStore.tar`) installs and launches as TrollStore Helper: UI tree shows `TrollStore Helper` / `TrollStore, Installed, 3.0.0` / `Refresh App Registrations` / `Register Persistence Helper`; running its embedded root helper `install-trollstore <bundle>/TrollStore.tar` returns `[installTrollStore] installApp => 0`, proving both fat-slice injection and bundled-tar installation work on 26.1.
+6. The final injected installer `TrollStoreInstaller.ipa` (3.0.0 helper slice + bundled `TrollStore.tar`) was installed directly via `apps.install` (without re-signing) and launched as TrollStore Helper: UI tree shows `TrollStore Helper` / `TrollStore, Installed, 3.0.0` / `Refresh App Registrations` / `Register Persistence Helper`; running its embedded root helper `install-trollstore <bundle>/TrollStore.tar` returns `[installTrollStore] installApp => 0`, proving both fat-slice injection and bundled-tar installation work on 26.1. Note: this test did **not** simulate AltStore/Sideloadly re-signing, so it does not demonstrate compatibility with those tools (see sections 4.5 and 6).
 
 ---
 
 ## 6. Limitations and Notes
 
 1. **VM AMFI is disabled by boot-args**: kernel AMFI's final policy decision cannot be directly observed in the VM; we validated it indirectly via the kext-layout `harness_macho` and TXM's actual acceptance of the signatures. Final confirmation on a real device / a VM without `amfi_get_out_of_my_way` is still recommended.
-2. **Stock-device installation requires a developer certificate**: a normal device must sideload the injected installer via AltStore/Sideloadly/Xcode (or an enterprise certificate, etc.). This is a platform limitation, not something the CoreTrust bug bypasses.
+2. **Mainstream sideload tools re-sign and break the helper**: `TrollStoreInstaller.ipa` relies on the helper slice's 26.x CMS signature and privileged entitlements. AltStore/Sideloadly/Xcode re-sign every Mach-O slice in the app bundle, replacing the CMS and removing the privileged entitlements, so this IPA **cannot be installed with those tools**. The current release only supports direct installation paths that do not re-sign (such as the test VM's `apps.install`); stock-device bootstrap still requires an additional installer vulnerability or another non-re-signing install path and remains unsolved.
 3. **iOS 27.x is not supported**: since 27.0, AMFI uses the three-stage cmsBlob pipeline + signer-index filter; all 27.x versions (27.0/27.0.1/27.2/27.3) are unaffected.
 4. **Entitlements**: TrollStore.app, helper, ldid, and TrollHelper all use ldid-generated XML + DER entitlements; `ct261_sign` preserves all special blobs, AMFI fast path sets `CS_ENTITLEMENTS_VALIDATED`, and the DER entitlements then take effect.
 5. **Research use only**: this repository and release are for security research, interoperability, and personal device testing. Follow local laws.
@@ -292,7 +301,7 @@ Based on TrollStore 2.1.1 source:
 
 - `ct261_sign` requires a thin 64-bit Mach-O input whose ldid-generated CodeDirectory uses SHA-256 (hashType=2, hashSize=32), page size 4096, and `codeLimit == LC_CODE_SIGNATURE.dataoff`; it preserves special blobs such as requirements and XML/DER entitlements and recomputes the CD page hashes. `ldid -Hsha256` produces exactly this layout;
 - Before calling `ct261_sign_macho`, `trollstorehelper` uses ChOma's `fat_find_preferred_slice` to extract the preferred slice, so fat binaries are handled as well (other slices are discarded, matching the original TrollStore behavior);
-- The Pwnify-style injection in `inject_fat.py` is installer packaging: it injects the helper's arm64 slice into the victim's fat container and depends on the signing tool / OS loader slice-selection behavior, not on the CoreTrust vulnerability itself. Slice selection may need adjustment for different device architectures.
+- The Pwnify-style injection in `inject_fat.py` is installer packaging: it injects the helper's arm64 slice into the victim's fat container and depends on OS loader slice-selection behavior, not on the CoreTrust vulnerability itself. Slice selection may need adjustment for different device architectures. This packaging does not solve the problem that AltStore/Sideloadly/Xcode re-sign every slice (see section 4.5).
 
 **Bounds and validity**:
 
