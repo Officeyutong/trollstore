@@ -2,15 +2,28 @@
 
 TrollStore is a permasigned jailed app that can permanently install any IPA you open in it.
 
-It works because of an AMFI/CoreTrust bug where iOS does not correctly verify code signatures of binaries in which there are multiple signers.
+This branch is **TrollStore 3.0.0 for iOS 26.x**, powered by a new CoreTrust K52 multi-signer chain back-pointer vulnerability.
 
-Supported versions: 14.0 beta 2 - 16.6.1, 16.7 RC (20H18), 17.0
+Supported versions (TrollStore 3.0.0): **iOS 26.0 – 26.7.5 (all builds)**.
+
+Legacy TrollStore 2 (CVE-2023-41991) supported iOS 14.0 beta 2 – 16.6.1, 16.7 RC (20H18), and 17.0. Versions 17.0.1 – 25.x remain unsupported; **iOS 27.0 and later are fixed and not supported**.
+
+Detailed technical write-ups:
+
+- [Chinese write-up (WRITEUP_zh.md)](WRITEUP_zh.md)
+- [English write-up (WRITEUP_en.md)](WRITEUP_en.md)
 
 ## Installing TrollStore
 
-For installing TrollStore, refer to the guides at [ios.cfw.guide](https://ios.cfw.guide/installing-trollstore)
+On a stock (non-jailbroken) iOS 26 device, sideload the injected TrollStore Helper installer IPA with a developer certificate (AltStore / Sideloadly / Xcode), launch it, and use the bundled TrollStore installer. The installer carries an exploit-signed helper slice and installs TrollStore as a system app.
 
-16.7.x (excluding 16.7 RC) and 17.0.1+ will NEVER be supported (unless a third CoreTrust bug is discovered, which is unlikely).
+Release assets:
+
+- `TrollStore.tar` – TrollStore 3.0.0 app archive (used by the installer / updates)
+- `TrollStore_300.ipa` – TrollStore 3.0.0 app bundle as an IPA
+- `TrollHelperApp_300.ipa` – TrollStore Helper / PersistenceHelper with embedded root helper and bundled `TrollStore.tar`
+
+For a full explanation of the vulnerability, version bounds (iOS 26.0–26.7.5 vulnerable, iOS 27.0 first fixed), and the productization pipeline, see the write-ups above.
 
 ## Updating TrollStore
 
@@ -114,6 +127,8 @@ Afterwards you can use the [spawnRoot function in TSUtil.m](./Shared/TSUtil.m#L7
 To compile TrollStore, ensure [theos](https://theos.dev/docs/installation) is installed. Additionaly ensure [brew](https://brew.sh/) is installed and install [libarchive](https://formulae.brew.sh/formula/libarchive) from brew.
 
 ## Credits and Further Reading
+
+Officeyutong - Found and analyzed the iOS 26.x CoreTrust K52 multi-signer chain back-pointer vulnerability, built the 26.x signer and TrollStore 3 productization.
 
 [@alfiecg_dev](https://twitter.com/alfiecg_dev/) - Found the CoreTrust bug that allows TrollStore to work through patchdiffing and worked on automating the bypass.
 

@@ -7,3 +7,6 @@ xcuserdata
 Pwnify/pwnify
 InstallerVictim.ipa
 _build
+# Build helpers/artifacts for TrollStore 3.0.0
+ct261_include/
+TrollHelper/Resources/TrollStore.tar

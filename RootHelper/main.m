@@ -15,6 +15,7 @@
 #ifndef EMBEDDED_ROOT_HELPER
 #import "codesign.h"
 #import "coretrust_bug.h"
+extern int ct261_sign_macho(const char *path);
 #import "FAT.h"
 #import "MachO.h"
 #import "FileStream.h"
@@ -525,7 +526,7 @@ int signAdhoc(NSString *filePath, NSDictionary *entitlements)
 			}
 			
 		}
-		int ldidRet = runLdid(@[signArg, filePath], nil, &errorOutput);
+		int ldidRet = runLdid(@[@"-Hsha256", signArg, filePath], nil, &errorOutput);
 		if (entitlementsPath) {
 			[[NSFileManager defaultManager] removeItemAtPath:entitlementsPath error:nil];
 		}
@@ -731,27 +732,12 @@ int signApp(NSString* appPath)
 					// Now we have the best slice at tmpPath, which we will apply the bypass to, then copy it over the original file
 					// We loose all other slices doing that but they aren't a loss as they wouldn't run either way
 					NSLog(@"[%@] Applying CoreTrust bypass...", filePath);
-					int r = apply_coretrust_bypass(tmpPath.fileSystemRepresentation);
+					int r = ct261_sign_macho(tmpPath.fileSystemRepresentation);
 					if (r == 0) {
-						NSLog(@"[%@] Applied CoreTrust bypass!", filePath);
-					}
-					else if (r == 2) {
-						NSLog(@"[%@] Cannot apply CoreTrust bypass on an encrypted binary!", filePath);
-						if (isSameFile(filePath, mainExecutablePath)) {
-							// If this is the main binary, this error is fatal
-							NSLog(@"[%@] Main binary is encrypted, cannot continue!", filePath);
-							fat_free(fat);
-							return 180;
-						}
-						else {
-							// If not, we can continue but want to show a warning after the app is installed
-							hasAdditionalEncryptedBinaries = YES;
-						}
-					} else if (r == 3) { // Non-fatal - unsupported MachO type
-						NSLog(@"[%@] Cannot apply CoreTrust bypass on an unsupported MachO type!", filePath);
+						NSLog(@"[%@] Applied CoreTrust 26.1 bypass!", filePath);
 					}
 					else {
-						NSLog(@"[%@] CoreTrust bypass failed!!! :(", filePath);
+						NSLog(@"[%@] CoreTrust 26.1 bypass failed (%d)!!! :(", filePath, r);
 						fat_free(fat);
 						return 185;
 					}

@@ -27,6 +27,17 @@
 
 - (void)downloadTrollStoreAndRun:(void (^)(NSString* localTrollStoreTarPath))doHandler
 {
+	NSString* bundledTarPath = [[NSBundle mainBundle] pathForResource:@"TrollStore" ofType:@"tar"];
+	if(bundledTarPath)
+	{
+		NSString* tarTmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"TrollStore.tar"];
+		[[NSFileManager defaultManager] removeItemAtPath:tarTmpPath error:nil];
+		if([[NSFileManager defaultManager] copyItemAtPath:bundledTarPath toPath:tarTmpPath error:nil])
+		{
+			doHandler(tarTmpPath);
+			return;
+		}
+	}
 	NSURL* trollStoreURL = [NSURL URLWithString:@"https://github.com/opa334/TrollStore/releases/latest/download/TrollStore.tar"];
 	NSURLRequest* trollStoreRequest = [NSURLRequest requestWithURL:trollStoreURL];
 
