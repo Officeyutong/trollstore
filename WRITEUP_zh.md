@@ -258,7 +258,7 @@ libmis 26.1 的 `CTEvaluateAMFICodeSignatureCMS_MaxDigestType`（`0x1b9db50bc`�
 3. 启动 com.ts3.test，截图显示蓝屏 `TS3 TEST OK`，无新增 TXM 错误；
 4. 重建的 TrollHelper/PersistenceHelper 安装并启动，UI 显示 TrollStore Helper；
 5. 内嵌 root helper `install-trollstore /tmp/TrollStore.tar` 成功安装 TrollStore（`[installTrollStore] installApp => 0`）；
-6. 注入版安装器 `TS3Test_injected.ipa` 启动后，UI tree 显示 `TrollStore Helper` / `TrollStore, Installed` / `Refresh App Registrations` / `Register Persistence Helper`，证明 fat-slice 注入机制在 26.1 上有效。
+6. 最终注入版安装器 `TrollStoreInstaller.ipa`（3.0.0 helper slice + 内置 `TrollStore.tar`）安装并启动后，UI tree 显示 `TrollStore Helper` / `TrollStore, Installed, 3.0.0` / `Refresh App Registrations` / `Register Persistence Helper`；运行安装器内嵌 root helper `install-trollstore <bundle>/TrollStore.tar` 返回 `[installTrollStore] installApp => 0`，证明 fat-slice 注入与内置 tar 安装链路在 26.1 上有效。
 
 ---
 

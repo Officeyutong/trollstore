@@ -257,7 +257,7 @@ Based on TrollStore 2.1.1 source:
 3. Launching com.ts3.test shows a blue screen with `TS3 TEST OK`, no new TXM errors;
 4. Rebuilt TrollHelper/PersistenceHelper installs and launches; UI shows TrollStore Helper;
 5. Embedded root helper `install-trollstore /tmp/TrollStore.tar` installs TrollStore successfully (`[installTrollStore] installApp => 0`);
-6. The injected installer `TS3Test_injected.ipa` launches as TrollStore Helper: UI tree shows `TrollStore Helper` / `TrollStore, Installed` / `Refresh App Registrations` / `Register Persistence Helper`, proving the fat-slice injection works on 26.1.
+6. The final injected installer `TrollStoreInstaller.ipa` (3.0.0 helper slice + bundled `TrollStore.tar`) installs and launches as TrollStore Helper: UI tree shows `TrollStore Helper` / `TrollStore, Installed, 3.0.0` / `Refresh App Registrations` / `Register Persistence Helper`; running its embedded root helper `install-trollstore <bundle>/TrollStore.tar` returns `[installTrollStore] installApp => 0`, proving both fat-slice injection and bundled-tar installation work on 26.1.
 
 ---
 

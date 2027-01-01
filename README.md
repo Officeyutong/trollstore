@@ -22,6 +22,7 @@ Release assets:
 - `TrollStore.tar` – TrollStore 3.0.0 app archive (used by the installer / updates)
 - `TrollStore_300.ipa` – TrollStore 3.0.0 app bundle as an IPA
 - `TrollHelperApp_300.ipa` – TrollStore Helper / PersistenceHelper with embedded root helper and bundled `TrollStore.tar`
+- `TrollStoreInstaller.ipa` – Pwnify-style injected installer (victim app + exploit-signed helper slice + bundled `TrollStore.tar`); sideload with a developer certificate on stock devices
 
 For a full explanation of the vulnerability, version bounds (iOS 26.0–26.7.5 vulnerable, iOS 27.0 first fixed), and the productization pipeline, see the write-ups above.
 
