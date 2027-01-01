@@ -270,6 +270,36 @@ libmis 26.1 的 `CTEvaluateAMFICodeSignatureCMS_MaxDigestType`（`0x1b9db50bc`�
 4. **Entitlements**：TrollStore.app、helper、ldid、TrollHelper 均使用 ldid 生成 XML + DER entitlements；`ct261_sign` 完整保留 special blobs，AMFI fast path 会设置 `CS_ENTITLEMENTS_VALIDATED`，随后按 DER entitlements 生效。
 5. **研究用途**：本仓库和 release 仅用于安全研究、互操作性与个人设备测试；请遵守当地法律。
 
+### 6.1 是否依赖设备/版本相关的偏移或数值？
+
+**不依赖**：
+
+- 内核绝对地址、KASLR slide、内核堆/栈地址、ROP/JOP gadget 地址；
+- 设备型号、芯片型号。CMS 利用数据是纯数据，任何运行受影响 iOS 26.x 的设备均适用；动态验证是在 iPhone 13 (iPhone14,5) / iOS 26.1 (23B85) 上完成的；
+- 写死的内核函数地址。分析中出现的 `0x9a82118`、`0x9a7ec7c`、`0x9a86494` 等仅用于定位和说明，不进入最终利用数据或产品化二进制。
+
+**依赖、但已在 iOS 26.0–26.7.5 全部 20 个 build 静态核验一致的固定常量/相对布局**：
+
+- CoreTrust kext 相对栈布局：K52 帧、`CMSParseSignerInfos` 帧 `0x190`（本地 record 在 `SP_S+0x60`，chain 字段在 `record+0x98`）、`X509ChainCheckPathWithOptions` 帧 `0xb0`、死槽 `X509_SP+0x18`，以及 `byte16=1` 路径不写 `[sp+0x18]`；
+- K52 options：`chainLen=3`、required policy mask `0xd8800013fff8`、`byte16=1`、`byte17=allow_test`（0/1 均可）、`byte18/19=0`、无 anchor key；
+- `CMSParseSignerInfos` 选择逻辑：输出 record 容量 1、仅 digestType 严格大于才替换、`record+0x90 = signer_index+1`；
+- `validateSignerInfo`：先 `CMSBuildPath` 后验签；`0xA0120/0xA0110` 只写 `record+0xa8` 并返回 0；
+- X509 最终检查：`v26 = **(_QWORD **)(chain[1]+8)`；证书结构字段 `+0x58` SPKI、`+0xb8` SKI、`+0x120` next、`+0x128` back；
+- Apple root 表 entry 0 为 Apple Root CA，SKI `2bd06947947609fef46b8d2e40a6f7474d7f085e`，SPKI 与内置 `cert3.pem` 一致；
+- digestType 数值（SHA-256=4）、`.9.2` hash agility 属性格式、AMFI V2 hash agility 对 type 4 + 20 字节 CD hash 的接受逻辑；
+- AMFI 策略掩码：suitable `0x18000001ff80`、App Store fast path `0x80000001100`、developer mode `0x90`（`policyFlags=0x100` 同时满足 suitable 与 fast path）。
+
+**产品化工具层面的结构依赖（与设备/iOS 版本无关）**：
+
+- `ct261_sign` 要求输入是 thin 64-bit Mach-O，且 ldid 生成的 CodeDirectory 为 SHA-256（hashType=2、hashSize=32）、page size 4096、`codeLimit == LC_CODE_SIGNATURE.dataoff`；它保留 requirements、XML/DER entitlements 等 special blobs，并重算 CD 页哈希。`ldid -Hsha256` 生成的正是这种结构；
+- `trollstorehelper` 在调用 `ct261_sign_macho` 前用 ChOma 的 `fat_find_preferred_slice` 提取首选 slice，因此也能处理 fat 二进制（会丢弃其他 slice，与原 TrollStore 行为一致）；
+- `inject_fat.py` 的 Pwnify 风格注入属于安装器封装：它把 helper 的 arm64 slice 注入 victim 的 fat 容器，依赖签名工具/系统加载时的 slice 选择行为，而不是 CoreTrust 漏洞本身；不同设备架构可能需要调整 slice 选择。
+
+**边界与有效期**：
+
+- 仅适用于 iOS 26.0–26.7.5；27.0 起 AMFI 改为 cmsBlob 三段式并按选中 signer index 过滤，漏洞失效；
+- `ct261_keys.h` 中攻击者证书有效期为 2026-01-01 至 2035-12-30；AMFI 当前 options 不检查证书有效期，因此在 26.x 上不受影响；若未来启用有效期检查则需重新生成证书。
+
 ---
 
 ## 7. 文件与复现

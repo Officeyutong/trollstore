@@ -269,6 +269,36 @@ Based on TrollStore 2.1.1 source:
 4. **Entitlements**: TrollStore.app, helper, ldid, and TrollHelper all use ldid-generated XML + DER entitlements; `ct261_sign` preserves all special blobs, AMFI fast path sets `CS_ENTITLEMENTS_VALIDATED`, and the DER entitlements then take effect.
 5. **Research use only**: this repository and release are for security research, interoperability, and personal device testing. Follow local laws.
 
+### 6.1 Does the exploit depend on any device/version-specific offsets or values?
+
+**No dependency on**:
+
+- absolute kernel addresses, the KASLR slide, kernel heap/stack addresses, or ROP/JOP gadget addresses;
+- device model or chip model. The CMS exploit payload is pure data and applies to any device running an affected iOS 26.x build; dynamic verification was performed on an iPhone 13 (iPhone14,5) / iOS 26.1 (23B85);
+- hardcoded kernel function addresses. Addresses such as `0x9a82118`, `0x9a7ec7c`, and `0x9a86494` in the analysis are used only for locating and explaining the code; they are not part of the final exploit payload or the productized binaries.
+
+**Depends on, but statically verified identical across all 20 builds of iOS 26.0–26.7.5**:
+
+- Relative stack layout of the CoreTrust kext: K52 frame, `CMSParseSignerInfos` frame `0x190` (local record at `SP_S+0x60`, chain field at `record+0x98`), `X509ChainCheckPathWithOptions` frame `0xb0`, dead slot `X509_SP+0x18`, and the `byte16=1` path not writing `[sp+0x18]`;
+- K52 options: `chainLen=3`, required policy mask `0xd8800013fff8`, `byte16=1`, `byte17=allow_test` (either 0 or 1 works), `byte18/19=0`, no anchor key;
+- `CMSParseSignerInfos` selection logic: output record capacity 1, replacement only when digestType is strictly greater, `record+0x90 = signer_index+1`;
+- `validateSignerInfo`: `CMSBuildPath` before signature verification; `0xA0120/0xA0110` only writes `record+0xa8` and returns 0;
+- X509 final check: `v26 = **(_QWORD **)(chain[1]+8)`; certificate struct fields `+0x58` SPKI, `+0xb8` SKI, `+0x120` next, `+0x128` back;
+- Apple root table entry 0 is Apple Root CA, SKI `2bd06947947609fef46b8d2e40a6f7474d7f085e`, SPKI matching the bundled `cert3.pem`;
+- digestType values (SHA-256=4), the `.9.2` hash-agility attribute format, and AMFI V2 hash-agility acceptance of type 4 + 20-byte CD hash;
+- AMFI policy masks: suitable `0x18000001ff80`, App Store fast path `0x80000001100`, developer mode `0x90` (`policyFlags=0x100` satisfies both suitable and fast path).
+
+**Productization tooling dependencies (structural, independent of device/iOS version)**:
+
+- `ct261_sign` requires a thin 64-bit Mach-O input whose ldid-generated CodeDirectory uses SHA-256 (hashType=2, hashSize=32), page size 4096, and `codeLimit == LC_CODE_SIGNATURE.dataoff`; it preserves special blobs such as requirements and XML/DER entitlements and recomputes the CD page hashes. `ldid -Hsha256` produces exactly this layout;
+- Before calling `ct261_sign_macho`, `trollstorehelper` uses ChOma's `fat_find_preferred_slice` to extract the preferred slice, so fat binaries are handled as well (other slices are discarded, matching the original TrollStore behavior);
+- The Pwnify-style injection in `inject_fat.py` is installer packaging: it injects the helper's arm64 slice into the victim's fat container and depends on the signing tool / OS loader slice-selection behavior, not on the CoreTrust vulnerability itself. Slice selection may need adjustment for different device architectures.
+
+**Bounds and validity**:
+
+- Supports only iOS 26.0–26.7.5; starting with 27.0, AMFI switches to the three-stage cmsBlob pipeline and filters by the selected signer index, so the vulnerability no longer works;
+- The attacker certificates in `ct261_keys.h` are valid from 2026-01-01 to 2035-12-30; AMFI's current options do not check certificate validity, so this has no effect on 26.x. If validity checking is enabled in a future version, the certificates would need to be regenerated.
+
 ---
 
 ## 7. Files and Reproduction
