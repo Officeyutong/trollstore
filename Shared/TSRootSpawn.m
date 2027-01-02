@@ -323,7 +323,7 @@ int tsCopyIntoBundleContainer(NSString* sourcePath, NSString* destinationPath, N
 		}
 	}
 	[connection invalidate];
-	if(failed && errorOut) *errorOut = [NSString stringWithFormat:@"%d of %lu item(s) not copied, first: %@", failed, (unsigned long)items.count, firstError];
+	if(failed && errorOut) *errorOut = [NSString stringWithFormat:NSLocalizedString(@"%d of %lu item(s) not copied, first: %@", nil), failed, (unsigned long)items.count, firstError];
 	return failed;
 }
 
