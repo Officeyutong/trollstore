@@ -4,9 +4,9 @@ TrollStore is a permasigned jailed app that can permanently install any IPA you 
 
 This branch is **TrollStore 3.2.0 for iOS 26.x**, powered by a new CoreTrust K52 multi-signer chain back-pointer vulnerability.
 
-> **Initial device support (3.2.0): A13/A14 devices only.** This release supports devices without TXM on iOS 26.x: iPhone SE (2nd generation), iPhone 11 / 11 Pro / 11 Pro Max, and iPhone 12 mini / 12 / 12 Pro / 12 Pro Max. A15 and newer devices (iPhone 13 and later) use TXM on iOS 26.x, which currently rejects the helper signature; they are not supported in this initial release. iOS 27.0 and later are fixed and not supported.
+> **Initial device support (3.2.0): devices without TXM only.** This release supports A13/A14 iPhones (iPhone SE 2nd generation, iPhone 11 series, iPhone 12 series) and TXM-free iPads (A12/A12X/A12Z/A13/A14/M1 models). A15 and newer iPhones (iPhone 13 and later) and TXM iPads (iPad mini 6, M2/M4 iPad Pro, iPad Air 6, iPad 11th gen, iPad mini 7, etc.) use TXM on iOS 26.x, which currently rejects the helper signature; they are not supported in this initial release. iOS 27.0 and later are fixed and not supported.
 
-Supported versions: **iOS 26.0 – 26.6.x** for the non-jailbroken installer (CVE-2026-84598 file-write primitive). Jailbroken iOS 26.x devices within the supported A13/A14 device set are also supported. The installer refuses iOS 26.7 and newer by default.
+Supported versions: **iOS 26.0 – 26.6.x** for the non-jailbroken installer (CVE-2026-84598 file-write primitive). Jailbroken iOS 26.x devices within the supported no-TXM device set are also supported. The installer refuses iOS 26.7 and newer by default.
 
 Legacy TrollStore 2 (CVE-2023-41991) supported iOS 14.0 beta 2 – 16.6.1, 16.7 RC (20H18), and 17.0. Versions 17.0.1 – 25.x remain unsupported.
 
@@ -21,11 +21,16 @@ Detailed technical write-ups:
 
 Use **`TrollStoreInstaller_NonJB_320.zip`**. It contains the host-side Python installer (`install_trollstore.py`), the signed helper (`assets/helper`), and `assets/TrollStore.tar`.
 
-Supported devices (A13/A14, no TXM) on iOS 26.0 – 26.6.x:
+Supported devices (no TXM) on iOS 26.0 – 26.6.x:
 
 - iPhone SE (2nd generation) — iPhone12,8
 - iPhone 11 / 11 Pro / 11 Pro Max — iPhone12,1 / iPhone12,3 / iPhone12,5
 - iPhone 12 mini / iPhone 12 / iPhone 12 Pro / iPhone 12 Pro Max — iPhone13,1 – iPhone13,4
+- iPad Pro 11-inch (1st/2nd/3rd gen) — iPad8,1–8,4 / iPad8,9–8,10 / iPad13,4–13,7
+- iPad Pro 12.9-inch (3rd/4th/5th gen) — iPad8,5–8,8 / iPad8,11–8,12 / iPad13,8–13,11
+- iPad Air (3rd/4th/5th gen) — iPad11,3–11,4 / iPad13,1–13,2 / iPad13,16–13,17
+- iPad (8th/9th/10th gen) — iPad11,6–11,7 / iPad12,1–12,2 / iPad13,18–13,19
+- iPad mini (5th gen) — iPad11,1–11,2
 
 Steps:
 
@@ -36,7 +41,7 @@ Steps:
 5. Unlock the device and open the **Tips** app (`com.apple.tips`). Tap **Install TrollStore**. The helper runs with privileged entitlements and installs TrollStore from the embedded `TrollStore.tar`.
 6. Respring and open TrollStore.
 
-> The installer supports only the A13/A14 device list above and iOS 26.0–26.6.x. On A15+ devices TXM currently rejects the helper signature, so do not attempt installation on those devices with this release. `--force` is for development testing only.
+> The installer supports only the no-TXM device list above and iOS 26.0–26.6.x. On A15+ iPhones and TXM iPads, TXM currently rejects the helper signature, so do not attempt installation on those devices with this release. `--force` is for development testing only.
 
 ### Jailbroken iOS 26.x devices
 
@@ -47,7 +52,7 @@ Use **`TrollStoreInstaller_JB.ipa`** (or `TrollHelperApp_320.ipa` / the RootHide
 3. Tap **Install TrollStore**. It installs TrollStore 3.2.0 from the bundled `TrollStore.tar` using the embedded root helper.
 4. Respring and open TrollStore.
 
-> Do **not** install this IPA through AltStore/Sideloadly/Xcode; those tools re-sign the binary and strip the privileged entitlements, so the embedded root helper cannot run. This initial 3.2.0 release targets A13/A14 devices; A15+ jailbroken devices are not yet validated.
+> Do **not** install this IPA through AltStore/Sideloadly/Xcode; those tools re-sign the binary and strip the privileged entitlements, so the embedded root helper cannot run. This initial 3.2.0 release targets no-TXM devices (A13/A14 iPhones and A12/A12X/A12Z/A13/A14/M1 iPads); A15+ jailbroken devices and TXM iPads are not yet validated.
 
 Release assets:
 

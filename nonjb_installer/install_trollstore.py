@@ -300,18 +300,37 @@ def send_file(client: c_void_p, target: str, data: bytes, chunk_size: int) -> No
     print(f"  wrote {target} ({total} bytes, {chunk_no} chunks)")
 
 
-# Initial non-jailbroken release: A13/A14 devices without TXM on iOS 26.x.
+# Initial non-jailbroken release: A13/A14 iPhones and no-TXM iPads on iOS 26.x.
 SUPPORTED_PRODUCT_TYPES = {
-    # A13
+    # iPhone A13
     "iPhone12,1",  # iPhone 11
     "iPhone12,3",  # iPhone 11 Pro
     "iPhone12,5",  # iPhone 11 Pro Max
     "iPhone12,8",  # iPhone SE (2nd generation)
-    # A14
+    # iPhone A14
     "iPhone13,1",  # iPhone 12 mini
     "iPhone13,2",  # iPhone 12
     "iPhone13,3",  # iPhone 12 Pro
     "iPhone13,4",  # iPhone 12 Pro Max
+    # iPad A12X
+    "iPad8,1", "iPad8,2", "iPad8,3", "iPad8,4",    # iPad Pro 11-inch (1st generation)
+    "iPad8,5", "iPad8,6", "iPad8,7", "iPad8,8",    # iPad Pro 12.9-inch (3rd generation)
+    # iPad A12Z
+    "iPad8,9", "iPad8,10",                         # iPad Pro 11-inch (2nd generation)
+    "iPad8,11", "iPad8,12",                        # iPad Pro 12.9-inch (4th generation)
+    # iPad A12
+    "iPad11,1", "iPad11,2",                        # iPad mini (5th generation)
+    "iPad11,3", "iPad11,4",                        # iPad Air (3rd generation)
+    "iPad11,6", "iPad11,7",                        # iPad (8th generation)
+    # iPad A13
+    "iPad12,1", "iPad12,2",                        # iPad (9th generation)
+    # iPad A14
+    "iPad13,1", "iPad13,2",                        # iPad Air (4th generation)
+    "iPad13,18", "iPad13,19",                      # iPad (10th generation)
+    # iPad M1 (no TXM on iOS 26.x)
+    "iPad13,4", "iPad13,5", "iPad13,6", "iPad13,7",   # iPad Pro 11-inch (3rd generation)
+    "iPad13,8", "iPad13,9", "iPad13,10", "iPad13,11", # iPad Pro 12.9-inch (5th generation)
+    "iPad13,16", "iPad13,17",                         # iPad Air (5th generation)
 }
 
 
@@ -366,7 +385,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             if str(product_type) not in SUPPORTED_PRODUCT_TYPES:
                 print(
                     f"error: {product_type} is not supported by this initial release "
-                    "(only A13/A14 devices without TXM: iPhone SE 2, iPhone 11 series, iPhone 12 series; "
+                    "(only A13/A14 iPhones and A12/A12X/A12Z/A13/A14/M1 iPads without TXM; "
                     "use --force to override)",
                     file=sys.stderr,
                 )
