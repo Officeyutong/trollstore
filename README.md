@@ -2,9 +2,9 @@
 
 TrollStore is a permasigned jailed app that can permanently install any IPA you open in it.
 
-This branch is **TrollStore 3.1.0 for iOS 26.x**, powered by a new CoreTrust K52 multi-signer chain back-pointer vulnerability.
+This branch is **TrollStore 3.1.2 for iOS 26.x**, powered by a new CoreTrust K52 multi-signer chain back-pointer vulnerability.
 
-Supported versions (TrollStore 3.1.0): **iOS 26.0 – 26.7.5 (all builds)**.
+Supported versions (TrollStore 3.1.2): **iOS 26.0 – 26.7.5 (all builds)**.
 
 Legacy TrollStore 2 (CVE-2023-41991) supported iOS 14.0 beta 2 – 16.6.1, 16.7 RC (20H18), and 17.0. Versions 17.0.1 – 25.x remain unsupported; **iOS 27.0 and later are fixed and not supported**.
 
@@ -15,13 +15,26 @@ Detailed technical write-ups:
 
 ## Installing TrollStore
 
-On a stock (non-jailbroken) iOS 26 device, sideload **`TrollStoreBootstrap.ipa`** with AltStore, Sideloadly, SideStore, or Xcode (any normal developer certificate). Then:
+### Jailbroken iOS 26.x devices
+
+Use **`TrollStoreInstaller_JB.ipa`** (or `TrollHelperApp_312.ipa`):
+
+1. Install the IPA on the jailbroken device **without re-signing** (Filza, `ipainstaller`, `appinst`, or a jailbreak package manager). The installer needs its pre-applied iOS 26.x CoreTrust signature and privileged entitlements (`platform-application`, `no-sandbox`, `persona-mgmt`, `MobileInstallationHelperService`) to spawn its embedded root helper.
+2. Open **TrollStore Installer** (TrollHelper).
+3. Tap **Install TrollStore**. It installs TrollStore 3.1.2 from the bundled `TrollStore.tar` using the embedded root helper.
+4. Respring and open TrollStore.
+
+> Do **not** install this IPA through AltStore/Sideloadly/Xcode; those tools re-sign the binary and strip the privileged entitlements, so the embedded root helper cannot run. This installer is for iOS 26.x; older iOS versions need legacy TrollStore 2.
+
+### Stock (non-jailbroken) iOS 26 devices
+
+On a stock iOS 26 device, sideload **`TrollStoreBootstrap.ipa`** with AltStore, Sideloadly, SideStore, or Xcode (any normal developer certificate). Then:
 
 1. Open **TrollStore Bootstrap** on the device.
-2. Let it patch LaunchServices (it uses the public `hotd0g` sandbox escape to reach mobile-owned files and redirects `com.apple.tips` to an exploit-signed helper bundle under `/private/var/mobile/Media/`).
+2. Let it patch LaunchServices (it uses the public `hotd0g` sandbox escape to reach mobile-owned files and redirects `com.apple.tips` to an exploit-signed helper bundle under `/private/var/MobileSoftwareUpdate/MobileAsset/AssetsV2/`).
 3. Reboot the device.
 4. Open the **Tips** app. It is now the exploit-signed TrollStore Helper running as a System app.
-5. Tap **Install TrollStore**. The helper uses the bundled `TrollStore.tar` and embedded root helper to install TrollStore 3.1.0.
+5. Tap **Install TrollStore**. The helper uses the bundled `TrollStore.tar` and embedded root helper to install TrollStore 3.1.2.
 6. Open TrollStore and install any IPA; `trollstorehelper` re-signs apps with `ldid -Hsha256` + the iOS 26.x CoreTrust CMS signature.
 
 > **Note:** The bootstrap app embeds the exploit-signed helper as an obfuscated data resource (not a Mach-O slice), so AltStore/Sideloadly re-signing does not destroy the helper's CoreTrust signature. The sandbox escape is a separate public bug (`hotd0g`, iOS 15.0–27.3 RC); if Apple patches it in a future build, a new bootstrap escape would be needed. The patch replaces the LaunchServices record for Tips; to restore Tips, revert the csstore change or reinstall Tips.
@@ -29,10 +42,10 @@ On a stock (non-jailbroken) iOS 26 device, sideload **`TrollStoreBootstrap.ipa`*
 Release assets:
 
 - `TrollStoreBootstrap.ipa` – bootstrap app to sideload with AltStore/Sideloadly/Xcode
-- `TrollStore.tar` – TrollStore 3.1.0 app archive (used by the bootstrap helper / updates)
-- `TrollStore_310.ipa` – TrollStore 3.1.0 app bundle as an IPA
-- `TrollHelperApp_310.ipa` – TrollStore Helper / PersistenceHelper with embedded root helper and bundled `TrollStore.tar`
-- `WRITEUP_zh.md` / `WRITEUP_en.md` – technical write-ups
+- `TrollStore.tar` – TrollStore 3.1.2 app archive (used by the bootstrap helper / updates)
+- `TrollStore_312.ipa` – TrollStore 3.1.2 app bundle as an IPA
+- `TrollHelperApp_312.ipa` – TrollStore Helper / PersistenceHelper with embedded root helper and bundled `TrollStore.tar`
+- `TrollStoreInstaller_JB.ipa` – jailbroken-device installer (same TrollHelper mechanism, display name “TrollStore Installer”)
 
 Legacy direct-install artifact (only for VM/direct installation without re-signing, **not** compatible with AltStore/Sideloadly/Xcode): `TrollStoreInstaller.ipa` from the 3.0.0 release.
 
@@ -139,7 +152,7 @@ Afterwards you can use the [spawnRoot function in TSUtil.m](./Shared/TSUtil.m#L7
 
 To compile TrollStore, ensure [theos](https://theos.dev/docs/installation) is installed. Additionaly ensure [brew](https://brew.sh/) is installed and install [libarchive](https://formulae.brew.sh/formula/libarchive) from brew.
 
-To build the 3.1.0 Bootstrap app:
+To build the 3.1.2 Bootstrap app:
 
 ```bash
 export THEOS=/home/non-root-user/theos

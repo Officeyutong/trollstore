@@ -1313,6 +1313,7 @@ static NSDictionary *TraversalResolve(NSData *carrier, NSString *blob, NSString 
 NSDictionary *hd_photos_grant(NSString *path) {
     NSString *mediaRoot = @"/private/var/mobile/Media";
     NSString *containersRoot = @"/private/var/mobile/Containers";
+    NSString *assetsRoot = @"/private/var/MobileSoftwareUpdate/MobileAsset/AssetsV2";
     NSString *canonical = NormalizedPrivatePath([path stringByStandardizingPath]);
     if (!gProxy) hd_connect();
     NSData *carrier = nil;
@@ -1327,8 +1328,13 @@ NSDictionary *hd_photos_grant(NSString *path) {
             item = [item stringByAppendingString:[canonical substringFromIndex:mediaRoot.length]];
     } else if ([canonical hasPrefix:[containersRoot stringByAppendingString:@"/"]]) {
         item = [@"../../../../" stringByAppendingString:[canonical substringFromIndex:containersRoot.length + 1]];
+    } else if ([canonical isEqualToString:assetsRoot] || [canonical hasPrefix:[assetsRoot stringByAppendingString:@"/"]]) {
+        // AssetsV2 is world-writable (0777) and allowed by the platform profile for process-exec*.
+        item = @"../../../../../../MobileSoftwareUpdate/MobileAsset/AssetsV2";
+        if (canonical.length > assetsRoot.length)
+            item = [item stringByAppendingString:[canonical substringFromIndex:assetsRoot.length]];
     } else {
-        return @{ @"ok": @NO, @"error": @"path must be under /private/var/mobile/Media or /private/var/mobile/Containers" };
+        return @{ @"ok" : @NO, @"error" : @"path must be under /private/var/mobile/Media, /private/var/mobile/Containers, or /private/var/MobileSoftwareUpdate/MobileAsset/AssetsV2" };
     }
 
     NSMutableDictionary *result = [TraversalResolve(carrier, blob, item, canonical) mutableCopy];

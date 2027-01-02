@@ -1,6 +1,13 @@
 #import <Foundation/Foundation.h>
 
-/// Ensures this process can read/write `path`.
-/// Tries direct access first (useful for debug builds with no-sandbox entitlements),
-/// then uses the public hotd0g sandbox escape (iOS 15.0 - 27.3 RC) for mobile-owned trees.
+/// Individual sandbox-escape routes for a target path.
+BOOL TSGrantHotdogPhotos(NSString *path, NSMutableString *log);
+BOOL TSGrantHotdogBookmark(NSString *path, NSMutableString *log);
+BOOL TSGrantHotdogFID(NSString *path, NSMutableString *log);
+BOOL TSGrantWorseQuery(NSString *path, NSMutableString *log);
+
+/// Tries all routes in order: direct access, hotd0g photos/bookmark/fid, then worse_query.
 BOOL TSEnsurePathAccess(NSString *path, NSMutableString *log);
+
+/// App Group identifiers present in this process's entitlements (for worse_query).
+NSArray<NSString *> *TSAvailableAppGroups(void);

@@ -1,6 +1,6 @@
 Package: com.opa334.trollstorelite
 Name: TrollStore Lite
-Version: 3.1.0
+Version: 3.1.2
 Architecture: iphoneos-arm
 Description: TrollStore for jailbroken iOS
 Depends: ldid

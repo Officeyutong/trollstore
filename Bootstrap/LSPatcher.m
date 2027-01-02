@@ -123,24 +123,23 @@ static BOOL LSFindStringID(const uint8_t *p, size_t len, uint32_t stringTableUni
     return found;
 }
 
-static BOOL LSFindBundleRecord(const uint8_t *p, size_t len, uint32_t bundleTableUnit,
-                               uint32_t bundleIDStringID, uint32_t *aliasIDOut) {
+static BOOL LSCollectBundleAliasIDs(const uint8_t *p, size_t len, uint32_t bundleTableUnit,
+                                    uint32_t bundleIDStringID, NSMutableArray<NSNumber *> *aliasIDsOut) {
     char tname[0x40];
     uint32_t hm = 0;
     if (!LSParseTable(p, len, bundleTableUnit, tname, sizeof(tname), &hm)) return NO;
-    __block BOOL found = NO;
     LSIterHashMap(p, len, hm, ^(uint32_t key, uint32_t val, BOOL *stop) {
         LSUnit u;
         if (!LSParseUnit(p, len, val, &u)) return;
         if (u.dataLen < 0x10) return;
         uint32_t sid = LSRead32(p, u.dataOff + 0x0c);
         if (sid == bundleIDStringID) {
-            if (aliasIDOut) *aliasIDOut = LSRead32(p, u.dataOff + 0x00);
-            found = YES;
-            *stop = YES;
+            uint32_t aliasID = LSRead32(p, u.dataOff + 0x00);
+            NSNumber *n = @(aliasID);
+            if (![aliasIDsOut containsObject:n]) [aliasIDsOut addObject:n];
         }
     });
-    return found;
+    return aliasIDsOut.count > 0;
 }
 
 static BOOL LSFindAliasData(const uint8_t *p, size_t len, uint32_t aliasTableUnit,
@@ -297,7 +296,7 @@ static BOOL LSEnsureFakeBundle(NSString *bundleDir, NSString *appName,
 static int LSPatchCSStoreData(NSMutableData *mutableData, NSString *targetBundleID,
                               NSString *appName, NSString *helperPayloadPath,
                               NSString *trollStoreTarPath, NSMutableString *log,
-                              NSString **patchedPathOut) {
+                              BOOL *actualPatchedOut, int *recordCountOut) {
     const uint8_t *p = mutableData.bytes;
     size_t len = mutableData.length;
     if (len < 0x64 || memcmp(p, "bdsl", 4) != 0 || p[4] != 2) return 0;
@@ -312,75 +311,93 @@ static int LSPatchCSStoreData(NSMutableData *mutableData, NSString *targetBundle
     uint32_t sid = 0;
     if (!LSFindStringID(p, len, stringTable, targetBundleID.UTF8String, &sid)) return 0;
 
-    uint32_t aliasID = 0;
-    if (!LSFindBundleRecord(p, len, bundleTable, sid, &aliasID)) return 0;
+    NSMutableArray<NSNumber *> *aliasIDs = [NSMutableArray array];
+    if (!LSCollectBundleAliasIDs(p, len, bundleTable, sid, aliasIDs)) return 0;
+    if (recordCountOut) *recordCountOut = (int)aliasIDs.count;
 
-    uint32_t dataOff = 0, dataLen = 0;
-    if (!LSFindAliasData(p, len, aliasTable, aliasID, &dataOff, &dataLen)) return 0;
-    if (dataLen == 0 || dataLen > 4096) return 0;
-
-    size_t pathLen = dataLen;
-    BOOL hadNul = NO;
-    if (p[dataOff + dataLen - 1] == 0) {
-        hadNul = YES;
-        pathLen = dataLen - 1;
-    }
-    if (pathLen == 0) return 0;
-
-    char *oldPath = malloc(pathLen + 1);
-    memcpy(oldPath, p + dataOff, pathLen);
-    oldPath[pathLen] = 0;
-    NSString *oldStr = [NSString stringWithUTF8String:oldPath];
-    free(oldPath);
-    if (!oldStr) return 0;
-
-    NSString *prefix = @"/private/var/mobile/Media/";
+    NSString *prefix = @"/private/var/MobileSoftwareUpdate/MobileAsset/AssetsV2/";
     NSString *suffix = [NSString stringWithFormat:@"/%@.app/", appName];
-    NSString *newStr = nil;
+    BOOL anyPatched = NO;
+    BOOL anyChanged = NO;
+    BOOL anyActual = NO;
 
-    if ([oldStr hasPrefix:prefix] && [oldStr hasSuffix:suffix]) {
-        // Already redirected by a previous run.
-        newStr = oldStr;
-    } else {
-        NSInteger padLen = (NSInteger)pathLen - (NSInteger)prefix.length - (NSInteger)suffix.length;
-        if (padLen < 1) {
-            LSLog(log, @"target alias path too short for Media redirect: %@", oldStr);
-            return 0;
+    for (NSNumber *aliasNum in aliasIDs) {
+        uint32_t aliasID = aliasNum.unsignedIntValue;
+        uint32_t dataOff = 0, dataLen = 0;
+        if (!LSFindAliasData(p, len, aliasTable, aliasID, &dataOff, &dataLen)) continue;
+        if (dataLen == 0 || dataLen > 4096) continue;
+
+        size_t pathLen = dataLen;
+        BOOL hadNul = NO;
+        if (p[dataOff + dataLen - 1] == 0) {
+            hadNul = YES;
+            pathLen = dataLen - 1;
         }
-        NSMutableString *s = [NSMutableString stringWithString:prefix];
-        for (NSInteger i = 0; i < padLen; i++) [s appendString:@"T"];
-        [s appendString:suffix];
-        newStr = s;
+        if (pathLen == 0) continue;
+
+        char *oldPath = malloc(pathLen + 1);
+        memcpy(oldPath, p + dataOff, pathLen);
+        oldPath[pathLen] = 0;
+        NSString *oldStr = [NSString stringWithUTF8String:oldPath];
+        free(oldPath);
+        if (!oldStr) continue;
+
+        // Tips has two Bundle records: the real app record (long path under
+        // /private/var/containers/Bundle/Application/.../Tips.app/) and a
+        // placeholder record (short /System/Library/AppPlaceholders/Tips.app/).
+        // The placeholder record must not count as a successful app redirect.
+        BOOL isPlaceholder = [oldStr containsString:@"AppPlaceholders"] || oldStr.length < 60;
+
+        NSString *newStr = nil;
+        if ([oldStr hasPrefix:prefix] && [oldStr hasSuffix:suffix]) {
+            newStr = oldStr;
+        } else {
+            NSInteger padLen = (NSInteger)pathLen - (NSInteger)prefix.length - (NSInteger)suffix.length;
+            if (padLen < 1) {
+                LSLog(log, @"alias %u path too short for Media redirect: %@", aliasID, oldStr);
+                continue;
+            }
+            NSMutableString *s = [NSMutableString stringWithString:prefix];
+            for (NSInteger i = 0; i < padLen; i++) [s appendString:@"T"];
+            [s appendString:suffix];
+            newStr = s;
+        }
+
+        NSData *newData = [newStr dataUsingEncoding:NSUTF8StringEncoding];
+        if (newData.length != pathLen) {
+            LSLog(log, @"alias %u new path length mismatch (%lu vs %zu)", aliasID,
+                  (unsigned long)newData.length, pathLen);
+            continue;
+        }
+
+        NSString *bundleDir = [newStr hasSuffix:@"/"] ? [newStr substringToIndex:newStr.length - 1] : newStr;
+        LSLog(log, @"%@ record %u (%@): %@ -> %@", targetBundleID, aliasID,
+              isPlaceholder ? @"placeholder" : @"app", oldStr, newStr);
+        if (!LSEnsureFakeBundle(bundleDir, appName, targetBundleID,
+                                helperPayloadPath, trollStoreTarPath, log)) {
+            LSLog(log, @"fake bundle failed: %@", bundleDir);
+            continue;
+        }
+
+        uint8_t *mp = (uint8_t *)mutableData.mutableBytes;
+        if (memcmp(mp + dataOff, newData.bytes, pathLen) != 0) {
+            memcpy(mp + dataOff, newData.bytes, pathLen);
+            if (hadNul) mp[dataOff + dataLen - 1] = 0;
+            anyChanged = YES;
+        }
+        anyPatched = YES;
+        if (!isPlaceholder) anyActual = YES;
     }
 
-    NSData *newData = [newStr dataUsingEncoding:NSUTF8StringEncoding];
-    if (newData.length != pathLen) {
-        LSLog(log, @"new alias path length mismatch (%lu vs %zu)", (unsigned long)newData.length, pathLen);
-        return 0;
-    }
-
-    NSString *bundleDir = [newStr hasSuffix:@"/"] ? [newStr substringToIndex:newStr.length - 1] : newStr;
-    LSLog(log, @"%@: %@ -> %@", targetBundleID, oldStr, newStr);
-    if (!LSEnsureFakeBundle(bundleDir, appName, targetBundleID,
-                            helperPayloadPath, trollStoreTarPath, log)) {
-        LSLog(log, @"fake bundle failed: %@", bundleDir);
-        return 0;
-    }
-
-    BOOL changed = NO;
-    if (memcmp(p + dataOff, newData.bytes, pathLen) != 0) {
-        memcpy(mutableData.mutableBytes + dataOff, newData.bytes, pathLen);
-        if (hadNul) ((uint8_t *)mutableData.mutableBytes)[dataOff + dataLen - 1] = 0;
-        changed = YES;
-    }
-
-    if (changed && !LSRecomputeChecksum(mutableData.mutableBytes, mutableData.length)) {
+    if (!anyPatched) return 0;
+    if (anyChanged && !LSRecomputeChecksum(mutableData.mutableBytes, mutableData.length)) {
         LSLog(log, @"failed to recompute csstore checksum");
         return 0;
     }
 
-    if (patchedPathOut) *patchedPathOut = newStr;
-    LSLog(log, @"%@ checksum %@", targetBundleID, changed ? @"updated" : @"already set");
+    if (actualPatchedOut) *actualPatchedOut = anyActual;
+    LSLog(log, @"%@ csstore records=%lu checksum %@", targetBundleID,
+          (unsigned long)aliasIDs.count, anyChanged ? @"updated" : @"already set");
     return 1;
 }
 
@@ -422,6 +439,7 @@ int TSPatchLaunchServices(NSString *targetBundleID,
     }
 
     int patchedFiles = 0;
+    BOOL anyActualPatched = NO;
     NSMutableSet<NSString *> *seenPaths = [NSMutableSet set];
     for (NSString *dir in daemonDirs) {
         NSString *caches = [NSString pathWithComponents:@[daemonRoot, dir, @"Library", @"Caches"]];
@@ -436,21 +454,28 @@ int TSPatchLaunchServices(NSString *targetBundleID,
             NSData *raw = [NSData dataWithContentsOfFile:csPath];
             if (!raw) continue;
             NSMutableData *mutableData = [raw mutableCopy];
-            NSString *newPath = nil;
+            BOOL actualPatched = NO;
+            int recordCount = 0;
             int r = LSPatchCSStoreData(mutableData, targetBundleID, appName,
-                                       helperPayloadPath, trollStoreTarPath, log, &newPath);
+                                       helperPayloadPath, trollStoreTarPath, log,
+                                       &actualPatched, &recordCount);
             if (r == 1) {
                 if (!LSWriteBackPreservingOwner(csPath, mutableData)) {
                     LSLog(log, @"write back failed: %@", csPath);
                     continue;
                 }
                 patchedFiles++;
-                LSLog(log, @"patched csstore: %@", csPath);
+                if (actualPatched) anyActualPatched = YES;
+                LSLog(log, @"patched csstore (%d records): %@", recordCount, csPath);
             }
         }
     }
     if (patchedFiles == 0) {
         LSLog(log, @"no LaunchServices csstore containing %@ was found/patched", targetBundleID);
+        return -1;
+    }
+    if (!anyActualPatched) {
+        LSLog(log, @"only placeholder record(s) patched; actual %@ app record was not found", targetBundleID);
         return -1;
     }
     return patchedFiles;
