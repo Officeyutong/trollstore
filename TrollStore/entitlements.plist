@@ -21,6 +21,8 @@
 	<true/>
 	<key>com.apple.private.security.container-manager</key>
 	<true/>
+	<key>com.apple.private.coreservices.can-register-install-results</key>
+	<true/>
 	<key>com.apple.private.coreservices.canmaplsdatabase</key>
 	<true/>
 	<key>com.apple.lsapplicationworkspace.rebuildappdatabases</key>
@@ -40,6 +42,10 @@
 		<string>data-allowed-write</string>
 	</array>
 	<key>com.apple.springboard.opensensitiveurl</key>
+	<true/>
+	<key>com.apple.private.xpc.launchd.job-manager</key>
+	<string>com.apple.runningboard</string>
+	<key>com.apple.private.xpc.persona-manager</key>
 	<true/>
 </dict>
 </plist>

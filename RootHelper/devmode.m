@@ -1,4 +1,5 @@
 @import Foundation;
+#include <dlfcn.h>
 
 #ifndef __XPC_H__
 // Types
@@ -29,8 +30,18 @@ typedef enum {
     kAMFIActionStatus = 2,  // Returns a dict: {success: bool, status: bool, armed: bool}
 } AMFIXPCAction;
 
+// xpc_connection_create_mach_service is marked unavailable on iOS in newer SDKs,
+// but the symbol still exists in libxpc; resolve it at runtime.
+static xpc_connection_t createMachServiceConnection(const char* name, dispatch_queue_t targetq, uint64_t flags) {
+	typedef xpc_connection_t (*create_mach_service_fn)(const char*, dispatch_queue_t, uint64_t);
+	static create_mach_service_fn fn = NULL;
+	if (!fn) fn = (create_mach_service_fn)dlsym(RTLD_DEFAULT, "xpc_connection_create_mach_service");
+	if (!fn) return NULL;
+	return fn(name, targetq, flags);
+}
+
 xpc_connection_t startConnection(void) {
-	xpc_connection_t connection = xpc_connection_create_mach_service("com.apple.amfi.xpc", NULL, 0);
+	xpc_connection_t connection = createMachServiceConnection("com.apple.amfi.xpc", NULL, 0);
     if (!connection) {
         NSLog(@"[startXPCConnection] Failed to create XPC connection to amfid");
         return nil;

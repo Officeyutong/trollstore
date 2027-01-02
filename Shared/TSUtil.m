@@ -98,6 +98,12 @@ void printMultilineNSString(NSString* stringToPrint)
 
 int spawnRoot(NSString* path, NSArray* args, NSString** stdOut, NSString** stdErr)
 {
+	// On iOS 17.6+ spawning with a persona override no longer gives root; use launchd instead
+	if(tsShouldSpawnRootViaLaunchd())
+	{
+		return spawnRootViaLaunchd(path, args, stdOut, stdErr);
+	}
+
 	NSMutableArray* argsM = args.mutableCopy ?: [NSMutableArray new];
 	[argsM insertObject:path atIndex:0];
 	
@@ -408,10 +414,15 @@ NSArray *trollStoreInactiveInstalledAppBundlePaths(void)
 
 NSString* trollStorePath()
 {
+	NSFileManager* fm = [NSFileManager defaultManager];
 	NSError* mcmError;
 	MCMAppContainer* appContainer = [MCMAppContainer containerWithIdentifier:APP_ID createIfNecessary:NO existed:NULL error:&mcmError];
 	if(!appContainer) return nil;
-	return appContainer.url.path;
+
+	NSString* containerPath = appContainer.url.path;
+	// A leftover empty container must not count as an installed TrollStore
+	if(![fm fileExistsAtPath:[containerPath stringByAppendingPathComponent:@"TrollStore.app"]]) return nil;
+	return containerPath;
 }
 
 NSString* trollStoreAppPath()

@@ -94,7 +94,10 @@ NSSet<NSString*>* immutableAppBundleIdentifiers(void)
 	{
 		if(appProxy.installed)
 		{
-			if(![appProxy.bundleURL.path hasPrefix:@"/private/var/containers"])
+			// An app proxy without a bundle URL is a leftover placeholder (e.g. an empty container),
+			// it must not block installing the real app
+			NSString* bundlePath = appProxy.bundleURL.path;
+			if(bundlePath && ![bundlePath hasPrefix:@"/private/var/containers"])
 			{
 				[systemAppIdentifiers addObject:appProxy.bundleIdentifier.lowercaseString];
 			}
@@ -865,6 +868,8 @@ int installApp(NSString* appPackagePath, BOOL sign, BOOL force, BOOL isTSUpdate,
 
 	if(([appId.lowercaseString isEqualToString:@"com.opa334.trollstore"] && !isTSUpdate) || [immutableAppBundleIdentifiers() containsObject:appId.lowercaseString])
 	{
+		LSApplicationProxy* proxy = [LSApplicationProxy applicationProxyForIdentifier:appId];
+		NSLog(@"[installApp] 179: appId=%@ isTSUpdate=%d proxy=%@ bundleURL=%@ installed=%d", appId, isTSUpdate, proxy, proxy.bundleURL, proxy.installed);
 		return 179;
 	}
 
@@ -1298,6 +1303,26 @@ int installTrollStore(NSString* pathToTar)
 		_installPersistenceHelper(persistenceHelperApp, trollStorePersistenceHelper, trollStoreRootHelper);
 	}
 
+	// Clean up any leftover copy/registration from a previous install that could not get root
+	LSApplicationProxy* legacyProxy = [LSApplicationProxy applicationProxyForIdentifier:APP_ID];
+	NSString* legacyBundlePath = legacyProxy.bundleURL.path;
+	if(legacyBundlePath && [legacyBundlePath hasPrefix:@"/private/var/mobile/Media/"])
+	{
+		BOOL legacyUnregistered = registerPath(legacyBundlePath, YES, YES);
+		NSError* legacyError = nil;
+		BOOL legacyRemoved = YES;
+		if([[NSFileManager defaultManager] fileExistsAtPath:@"/private/var/mobile/Media/TrollStore"])
+		{
+			legacyRemoved = [[NSFileManager defaultManager] removeItemAtPath:@"/private/var/mobile/Media/TrollStore" error:&legacyError];
+		}
+		NSLog(@"[installTrollStore] cleanup legacy mobile install at %@: unregister=%d remove=%d err=%@", legacyBundlePath, legacyUnregistered, legacyRemoved, legacyError);
+		for(int i = 0; i < 30 && [immutableAppBundleIdentifiers() containsObject:APP_ID.lowercaseString]; i++)
+		{
+			usleep(100000);
+		}
+		NSLog(@"[installTrollStore] after cleanup immutable contains TrollStore: %d", [immutableAppBundleIdentifiers() containsObject:APP_ID.lowercaseString]);
+	}
+
 	int ret = installApp(tmpPackagePath, NO, YES, YES, YES, NO);
 	NSLog(@"[installTrollStore] installApp => %d", ret);
 	[[NSFileManager defaultManager] removeItemAtPath:tmpPackagePath error:nil];
@@ -1510,10 +1535,58 @@ int MAIN_NAME(int argc, char *argv[], char *envp[])
 	@autoreleasepool {
 		if(argc <= 1) return -1;
 
+		// Started by launchd as root on behalf of an unprivileged caller: run the real command as a child and report back
+		int wrapperRet = 0;
+		if(tsLaunchdRootWrapperMain(argc, argv, &wrapperRet)) return wrapperRet;
+
 		if(getuid() != 0)
 		{
-			NSLog(@"ERROR: trollstorehelper has to be run as root.");
-			return -1;
+			if(getenv("TS_ROOT_RELAUNCHED"))
+			{
+				NSLog(@"ERROR: trollstorehelper has to be run as root.");
+				return -1;
+			}
+
+			// Run directly as a normal user: get root through launchd and relay the output
+			// The root side starts in launchd's working directory, so make file arguments absolute
+			NSString* cwd = [[NSFileManager defaultManager] currentDirectoryPath];
+			NSMutableArray* relaunchArgs = [NSMutableArray new];
+			for (int i = 1; i < argc; i++)
+			{
+				NSString* arg = [NSString stringWithUTF8String:argv[i]];
+				if(i > 1 && ![arg hasPrefix:@"/"] && [[NSFileManager defaultManager] fileExistsAtPath:arg])
+				{
+					arg = [cwd stringByAppendingPathComponent:arg];
+				}
+				[relaunchArgs addObject:arg];
+			}
+			// launchd only starts executables from certain places. When this helper was started from somewhere else
+			// (e.g. a temporary directory), put a copy into a bundle container first.
+			NSString* relaunchPath = getExecutablePath();
+			BOOL stagedCopy = NO;
+			if(!tsPathIsInAppBundleContainer(relaunchPath))
+			{
+				NSString* stageError = nil;
+				NSString* stagedPath = tsStageHelperInBundleContainer(relaunchPath, &stageError);
+				if(!stagedPath)
+				{
+					NSLog(@"ERROR: could not place the helper in an app bundle container: %@", stageError);
+					return -1;
+				}
+				NSLog(@"helper copied to %@", stagedPath);
+				relaunchPath = stagedPath;
+				stagedCopy = YES;
+			}
+
+			NSString* relaunchOut = nil;
+			NSString* relaunchErr = nil;
+			setenv("TS_ROOT_VIA_LAUNCHD", "1", 0);
+			int relaunchRet = spawnRoot(relaunchPath, relaunchArgs, &relaunchOut, &relaunchErr);
+			if(relaunchOut.length) fputs(relaunchOut.UTF8String, stdout);
+			if(relaunchErr.length) fputs(relaunchErr.UTF8String, stderr);
+			if(relaunchRet < 0) NSLog(@"ERROR: could not get root through launchd (%d)", relaunchRet);
+			if(stagedCopy) tsRemoveStagedHelper();
+			return relaunchRet;
 		}
 
 		NSMutableArray* args = [NSMutableArray new];
