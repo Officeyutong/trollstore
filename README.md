@@ -2,9 +2,9 @@
 
 TrollStore is a permasigned jailed app that can permanently install any IPA you open in it.
 
-This branch is **TrollStore 3.1.2 for iOS 26.x**, powered by a new CoreTrust K52 multi-signer chain back-pointer vulnerability.
+This branch is **TrollStore 3.1.3 for iOS 26.x**, powered by a new CoreTrust K52 multi-signer chain back-pointer vulnerability.
 
-Supported versions (TrollStore 3.1.2): **iOS 26.0 – 26.7.5 (all builds)**.
+Supported versions (TrollStore 3.1.3): **iOS 26.0 – 26.7.5 (all builds)**.
 
 Legacy TrollStore 2 (CVE-2023-41991) supported iOS 14.0 beta 2 – 16.6.1, 16.7 RC (20H18), and 17.0. Versions 17.0.1 – 25.x remain unsupported; **iOS 27.0 and later are fixed and not supported**.
 
@@ -19,20 +19,20 @@ Detailed technical write-ups:
 
 ### Jailbroken iOS 26.x devices
 
-Use **`TrollStoreInstaller_JB.ipa`** (or `TrollHelperApp_312.ipa`):
+Use **`TrollStoreInstaller_JB.ipa`** (or `TrollHelperApp_313.ipa`):
 
 1. Install the IPA on the jailbroken device **without re-signing** (Filza, `ipainstaller`, `appinst`, or a jailbreak package manager). The installer needs its pre-applied iOS 26.x CoreTrust signature and privileged entitlements (`platform-application`, `no-sandbox`, `persona-mgmt`, `MobileInstallationHelperService`) to spawn its embedded root helper.
 2. Open **TrollStore Installer** (TrollHelper).
-3. Tap **Install TrollStore**. It installs TrollStore 3.1.2 from the bundled `TrollStore.tar` using the embedded root helper.
+3. Tap **Install TrollStore**. It installs TrollStore 3.1.3 from the bundled `TrollStore.tar` using the embedded root helper.
 4. Respring and open TrollStore.
 
 > Do **not** install this IPA through AltStore/Sideloadly/Xcode; those tools re-sign the binary and strip the privileged entitlements, so the embedded root helper cannot run. This installer is for iOS 26.x; older iOS versions need legacy TrollStore 2.
 
 Release assets:
 
-- `TrollStore.tar` – TrollStore 3.1.2 app archive (used by the installer and updates)
-- `TrollStore_312.ipa` – TrollStore 3.1.2 app bundle as an IPA
-- `TrollHelperApp_312.ipa` – TrollStore Helper / PersistenceHelper with embedded root helper and bundled `TrollStore.tar`
+- `TrollStore.tar` – TrollStore 3.1.3 app archive (used by the installer and updates)
+- `TrollStore_313.ipa` – TrollStore 3.1.3 app bundle as an IPA
+- `TrollHelperApp_313.ipa` – TrollStore Helper / PersistenceHelper with embedded root helper and bundled `TrollStore.tar`
 - `TrollStoreInstaller_JB.ipa` – jailbroken-device installer (same TrollHelper mechanism, display name “TrollStore Installer”)
 
 There is no non-jailbroken installation method. Legacy direct-install artifacts (such as the 3.0.0 `TrollStoreInstaller.ipa`) are for VM/direct testing only and are not supported on stock devices.
