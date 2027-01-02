@@ -1,14 +1,14 @@
-**This fork is not usable now, it has so many bugs**
-
 # TrollStore
 
 TrollStore is a permasigned jailed app that can permanently install any IPA you open in it.
 
-This branch is **TrollStore 3.1.3 for iOS 26.x**, powered by a new CoreTrust K52 multi-signer chain back-pointer vulnerability.
+This branch is **TrollStore 3.2.0 for iOS 26.x**, powered by a new CoreTrust K52 multi-signer chain back-pointer vulnerability.
 
-Supported versions (TrollStore 3.1.3): **iOS 26.0 – 26.7.5 (all builds)**.
+> **Initial device support (3.2.0): A13/A14 devices only.** This release supports devices without TXM on iOS 26.x: iPhone SE (2nd generation), iPhone 11 / 11 Pro / 11 Pro Max, and iPhone 12 mini / 12 / 12 Pro / 12 Pro Max. A15 and newer devices (iPhone 13 and later) use TXM on iOS 26.x, which currently rejects the helper signature; they are not supported in this initial release. iOS 27.0 and later are fixed and not supported.
 
-Legacy TrollStore 2 (CVE-2023-41991) supported iOS 14.0 beta 2 – 16.6.1, 16.7 RC (20H18), and 17.0. Versions 17.0.1 – 25.x remain unsupported; **iOS 27.0 and later are fixed and not supported**.
+Supported versions: **iOS 26.0 – 26.6.x** for the non-jailbroken installer (CVE-2026-84598 file-write primitive). Jailbroken iOS 26.x devices within the supported A13/A14 device set are also supported. The installer refuses iOS 26.7 and newer by default.
+
+Legacy TrollStore 2 (CVE-2023-41991) supported iOS 14.0 beta 2 – 16.6.1, 16.7 RC (20H18), and 17.0. Versions 17.0.1 – 25.x remain unsupported.
 
 Detailed technical write-ups:
 
@@ -17,29 +17,48 @@ Detailed technical write-ups:
 
 ## Installing TrollStore
 
-> **No installation method for non-jailbroken devices is currently available.** There is currently no supported way to install TrollStore on a stock (non-jailbroken) iOS device. Only jailbroken devices are supported; see below.
+### Non-jailbroken iOS 26.x devices (A13/A14 only)
+
+Use **`TrollStoreInstaller_NonJB_320.zip`**. It contains the host-side Python installer (`install_trollstore.py`), the signed helper (`assets/helper`), and `assets/TrollStore.tar`.
+
+Supported devices (A13/A14, no TXM) on iOS 26.0 – 26.6.x:
+
+- iPhone SE (2nd generation) — iPhone12,8
+- iPhone 11 / 11 Pro / 11 Pro Max — iPhone12,1 / iPhone12,3 / iPhone12,5
+- iPhone 12 mini / iPhone 12 / iPhone 12 Pro / iPhone 12 Pro Max — iPhone13,1 – iPhone13,4
+
+Steps:
+
+1. Install the host dependencies: Python 3, `libimobiledevice`, and `libplist` (macOS: `brew install libimobiledevice libplist`; Linux: install the corresponding distribution packages).
+2. Connect the device via USB, trust the computer, and unlock it.
+3. From the extracted installer directory, run `python3 install_trollstore.py` (add `--udid <UDID>` if multiple devices are connected; `--dry-run` only prints the target path).
+4. The script overwrites the Tips executable with the signed helper using CVE-2026-84598 (`mobilebackup2` DeviceLink `DLSendFile`).
+5. Unlock the device and open the **Tips** app (`com.apple.tips`). Tap **Install TrollStore**. The helper runs with privileged entitlements and installs TrollStore from the embedded `TrollStore.tar`.
+6. Respring and open TrollStore.
+
+> The installer supports only the A13/A14 device list above and iOS 26.0–26.6.x. On A15+ devices TXM currently rejects the helper signature, so do not attempt installation on those devices with this release. `--force` is for development testing only.
 
 ### Jailbroken iOS 26.x devices
 
-Use **`TrollStoreInstaller_JB.ipa`** (or `TrollHelperApp_313.ipa`):
+Use **`TrollStoreInstaller_JB.ipa`** (or `TrollHelperApp_320.ipa` / the RootHide `.deb` package):
 
 1. Install the IPA on the jailbroken device **without re-signing** (Filza, `ipainstaller`, `appinst`, or a jailbreak package manager). The installer needs its pre-applied iOS 26.x CoreTrust signature and privileged entitlements (`platform-application`, `no-sandbox`, `persona-mgmt`, `MobileInstallationHelperService`) to spawn its embedded root helper.
 2. Open **TrollStore Installer** (TrollHelper).
-3. Tap **Install TrollStore**. It installs TrollStore 3.1.3 from the bundled `TrollStore.tar` using the embedded root helper.
+3. Tap **Install TrollStore**. It installs TrollStore 3.2.0 from the bundled `TrollStore.tar` using the embedded root helper.
 4. Respring and open TrollStore.
 
-> Do **not** install this IPA through AltStore/Sideloadly/Xcode; those tools re-sign the binary and strip the privileged entitlements, so the embedded root helper cannot run. This installer is for iOS 26.x; older iOS versions need legacy TrollStore 2.
+> Do **not** install this IPA through AltStore/Sideloadly/Xcode; those tools re-sign the binary and strip the privileged entitlements, so the embedded root helper cannot run. This initial 3.2.0 release targets A13/A14 devices; A15+ jailbroken devices are not yet validated.
 
 Release assets:
 
-- `TrollStore.tar` – TrollStore 3.1.3 app archive (used by the installer and updates)
-- `TrollStore_313.ipa` – TrollStore 3.1.3 app bundle as an IPA
-- `TrollHelperApp_313.ipa` – TrollStore Helper / PersistenceHelper with embedded root helper and bundled `TrollStore.tar`
+- `TrollStoreInstaller_NonJB_320.zip` – non-jailbroken installer package for A13/A14 devices (Python + libimobiledevice installer, signed helper, `TrollStore.tar`)
+- `TrollStore.tar` – TrollStore 3.2.0 app archive (used by the installer and updates)
+- `TrollStore_320.ipa` – TrollStore 3.2.0 app bundle as an IPA
+- `TrollHelperApp_320.ipa` – TrollStore Helper / PersistenceHelper with embedded root helper and bundled `TrollStore.tar`
 - `TrollStoreInstaller_JB.ipa` – jailbroken-device installer (same TrollHelper mechanism, display name “TrollStore Installer”)
+- `com.opa334.trollstoreinstaller_3.2.0_iphoneos-arm64e.deb` – RootHide package of the jailbroken installer
 
-There is no non-jailbroken installation method. Legacy direct-install artifacts (such as the 3.0.0 `TrollStoreInstaller.ipa`) are for VM/direct testing only and are not supported on stock devices.
-
-For a full explanation of the vulnerability, version bounds (iOS 26.0–26.7.5 vulnerable, iOS 27.0 first fixed), and the productization pipeline, see the write-ups above.
+For a full explanation of the vulnerability, version bounds, and the productization pipeline, see the write-ups above.
 
 ## Updating TrollStore
 

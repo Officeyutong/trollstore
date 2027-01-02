@@ -7,7 +7,12 @@
 
 #import <Foundation/Foundation.h>
 
-static NSDictionary* const commonTCCServices = @{
+static NSDictionary* commonTCCServicesDict(void)
+{
+    static NSDictionary* dict = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        dict = @{
     @"kTCCServicePhotos": @"Photo Library",
     @"kTCCServicePhotosAdd": @"Photo Library (Add)",
     @"kTCCServiceCamera": @"Camera",
@@ -29,3 +34,7 @@ static NSDictionary* const commonTCCServices = @{
     @"kTCCServiceBluetoothPeripheral": @"Bluetooth (Peripherals)",
     @"kTCCServiceLocation": @"Location"
 };
+    });
+    return dict;
+}
+

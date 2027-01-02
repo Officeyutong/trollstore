@@ -48,7 +48,7 @@ typedef NS_ENUM(NSInteger, TSRoute) {
     self.statusLabel.font = [UIFont boldSystemFontOfSize:17];
     self.statusLabel.textAlignment = NSTextAlignmentCenter;
     self.statusLabel.numberOfLines = 0;
-    self.statusLabel.text = @"TrollStore Bootstrap 3.1.3 — 选择测试方式";
+    self.statusLabel.text = @"TrollStore Bootstrap 3.2.0 — 选择测试方式";
 
     UIButton *autoBtn = [self makeButton:@"自动 (Hotd0g→worse)" action:@selector(runAuto)];
     UIButton *photosBtn = [self makeButton:@"Hotd0g Photos" action:@selector(runPhotos)];
@@ -150,7 +150,7 @@ typedef NS_ENUM(NSInteger, TSRoute) {
             [self appendLog:line];
         };
 
-        emit([NSString stringWithFormat:@"=== TrollStore Bootstrap 3.1.3 / %@ ===", [self routeName:route]]);
+        emit([NSString stringWithFormat:@"=== TrollStore Bootstrap 3.2.0 / %@ ===", [self routeName:route]]);
         emit(@"Target: com.apple.tips -> /private/var/MobileSoftwareUpdate/MobileAsset/AssetsV2/.../Tips.app");
 
         NSString *assetsPath = @"/private/var/MobileSoftwareUpdate/MobileAsset/AssetsV2";

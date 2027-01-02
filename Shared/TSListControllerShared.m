@@ -1,6 +1,8 @@
 #import "TSListControllerShared.h"
 #import "TSUtil.h"
 #import "TSPresentationDelegate.h"
+#import <mach-o/getsect.h>
+#import <mach-o/ldsyms.h>
 
 @implementation TSListControllerShared
 
@@ -28,6 +30,30 @@
 - (void)downloadTrollStoreAndRun:(void (^)(NSString* localTrollStoreTarPath))doHandler
 {
 	NSString* bundledTarPath = [[NSBundle mainBundle] pathForResource:@"TrollStore" ofType:@"tar"];
+	if(!bundledTarPath)
+	{
+		NSString* fallbackTarPath = @"/private/var/tmp/TrollStore.tar";
+		if([[NSFileManager defaultManager] fileExistsAtPath:fallbackTarPath])
+		{
+			bundledTarPath = fallbackTarPath;
+		}
+	}
+	if(!bundledTarPath)
+	{
+		unsigned long tarSize = 0;
+		uint8_t *tarData = getsectiondata(&_mh_execute_header, "__DATA", "__trollstore_tar", &tarSize);
+		if(tarData && tarSize > 0)
+		{
+			NSString* tarTmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"TrollStore.tar"];
+			[[NSFileManager defaultManager] removeItemAtPath:tarTmpPath error:nil];
+			NSData* data = [NSData dataWithBytesNoCopy:tarData length:tarSize freeWhenDone:NO];
+			if([data writeToFile:tarTmpPath atomically:YES])
+			{
+				doHandler(tarTmpPath);
+				return;
+			}
+		}
+	}
 	if(bundledTarPath)
 	{
 		NSString* tarTmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"TrollStore.tar"];
