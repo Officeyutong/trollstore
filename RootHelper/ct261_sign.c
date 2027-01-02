@@ -201,14 +201,45 @@ int ct261_sign_macho(const char *path){
         free(cd); free(blobs); free(file); return 5;
     }
 
+    /* Variant 2: PPL trust level 7 (flags 0x80000001100 from the ct261 chain) requires a
+       team identifier in the CD. Insert one right after the identifier string. */
+    static const char TEAM_ID[] = "TROLLSTORE";
+    if(version < 0x20100){ fprintf(stderr,"CD version %x too old for teamID\n",version); free(cd); free(blobs); free(file); return 5; }
+    if(rd32be(cd+48)==0){
+        uint32_t identOff=rd32be(cd+20);
+        if(identOff>=cd_len){ fprintf(stderr,"bad identOff\n"); free(cd); free(blobs); free(file); return 5; }
+        size_t ident_end=identOff; while(ident_end<cd_len && cd[ident_end]) ident_end++;
+        if(ident_end>=cd_len){ fprintf(stderr,"ident not NUL-terminated\n"); free(cd); free(blobs); free(file); return 5; }
+        ident_end++; /* include NUL */
+        size_t team_len=sizeof(TEAM_ID); /* includes NUL */
+        size_t delta=team_len;
+        uint32_t new_cd_len=(uint32_t)(cd_len+delta);
+        uint8_t *ncd=malloc(new_cd_len);
+        if(!ncd){ free(cd); free(blobs); free(file); return 5; }
+        memcpy(ncd,cd,ident_end);
+        memcpy(ncd+ident_end,TEAM_ID,team_len);
+        memcpy(ncd+ident_end+team_len,cd+ident_end,cd_len-ident_end);
+        wr32be(ncd+4,new_cd_len);
+        wr32be(ncd+16,hashOffset+(uint32_t)delta);
+        wr32be(ncd+48,(uint32_t)ident_end);
+        free(cd); cd=ncd; cd_len=new_cd_len; hashOffset+=(uint32_t)delta;
+        fprintf(stderr,"ct261_sign: added teamID '%s' at CD+%zu (cd_len=%u hashOffset=%u)\n",TEAM_ID,ident_end,cd_len,hashOffset);
+    }
+
     /* Build dummy CMS to determine its length */
     uint8_t *dummy=NULL; size_t dummy_len=0; uint8_t zero20[20]={0};
     if(!build_cms(cd,cd_len,zero20,&dummy,&dummy_len)){ fprintf(stderr,"dummy CMS build failed\n"); free(cd); free(blobs); free(file); return 6; }
     size_t cms_blob_len=8+dummy_len;
     size_t new_count=2+extra_count;
-    size_t new_sb_len=12+8*new_count + cd_len + cms_blob_len;
-    for(uint32_t i=0;i<count;i++) if(blobs[i].slot!=0 && blobs[i].slot!=0x10000) new_sb_len += blobs[i].len;
+    size_t new_hdr=12+8*new_count;
+    size_t new_sb_len=new_hdr + cd_len + cms_blob_len;
+    size_t der_len=0;
+    for(uint32_t i=0;i<count;i++) if(blobs[i].slot!=0 && blobs[i].slot!=0x10000){ new_sb_len += blobs[i].len; if(blobs[i].slot==7) der_len=blobs[i].len; }
+    /* PPL unlock (pmap_cs sel 0x53) requires: index[0]=CD, index[1]=DER entitlements (slot 7)
+       physically right after the CD, and blob size >= align_up(hdr + CD + DER, 16384). */
+    size_t required=align_up(new_hdr + cd_len + der_len, 16384);
     size_t sig_datasize=align_up(new_sb_len,16);
+    if(sig_datasize<required) sig_datasize=required;
     free(dummy);
 
     /* Patch Mach-O header: LC_CODE_SIGNATURE datasize, __LINKEDIT filesize/vmsize */
@@ -239,10 +270,14 @@ int ct261_sign_macho(const char *path){
     /* index entries: slot 0 CD, extras sorted by slot, CMS 0x10000 */
     uint32_t ei=0;
     wr32be(newsb+12+ei*8,0); wr32be(newsb+16+ei*8,(uint32_t)cur); ei++; cur+=cd_len;
-    /* sort extras by slot */
+    /* sort extras: slot 7 (DER entitlements) first, then by slot */
     BlobRef *extras=calloc(extra_count?extra_count:1,sizeof(BlobRef)); uint32_t ec=0;
     for(uint32_t i=0;i<count;i++) if(blobs[i].slot!=0 && blobs[i].slot!=0x10000) extras[ec++]=blobs[i];
-    for(uint32_t i=0;i<ec;i++) for(uint32_t j=i+1;j<ec;j++) if(extras[j].slot<extras[i].slot){ BlobRef t=extras[i]; extras[i]=extras[j]; extras[j]=t; }
+    for(uint32_t i=0;i<ec;i++) for(uint32_t j=i+1;j<ec;j++){
+        int si=(extras[i].slot==7)?-1:(int)extras[i].slot;
+        int sj=(extras[j].slot==7)?-1:(int)extras[j].slot;
+        if(sj<si){ BlobRef t=extras[i]; extras[i]=extras[j]; extras[j]=t; }
+    }
     for(uint32_t i=0;i<ec;i++){ wr32be(newsb+12+ei*8,extras[i].slot); wr32be(newsb+16+ei*8,(uint32_t)cur); ei++; cur+=extras[i].len; }
     wr32be(newsb+12+ei*8,0x10000); wr32be(newsb+16+ei*8,(uint32_t)cur); ei++;
     /* write bodies in same order */

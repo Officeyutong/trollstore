@@ -69,10 +69,12 @@ int main(int argc, char *argv[], char *envp[]) {
 	@autoreleasepool {
 		#ifdef EMBEDDED_ROOT_HELPER
 		extern int rootHelperMain(int argc, char *argv[], char *envp[]);
-		if(getuid() == 0)
+		if(getuid() == 0 || argc > 1)
 		{
 			// I got this idea while taking a dump
 			// Don't judge
+			// When invoked with arguments as mobile (e.g. from the command line), rootHelperMain
+			// re-launches itself as root through launchd and relays the result.
 			return rootHelperMain(argc, argv, envp);
 		}
 		#endif

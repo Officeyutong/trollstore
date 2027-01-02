@@ -1,5 +1,6 @@
 @import Foundation;
 #import "CoreServices.h"
+#import "TSRootSpawn.h"
 
 #define TrollStoreErrorDomain @"TrollStoreErrorDomain"
 

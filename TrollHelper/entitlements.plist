@@ -20,6 +20,8 @@
 	<true/>
 	<key>com.apple.private.MobileContainerManager.allowed</key>
 	<true/>
+	<key>com.apple.private.coreservices.can-register-install-results</key>
+	<true/>
 	<key>com.apple.private.coreservices.canmaplsdatabase</key>
 	<true/>
 	<key>com.apple.lsapplicationworkspace.rebuildappdatabases</key>
@@ -52,5 +54,9 @@
 		<string>Uninstall</string>
 		<string>UpdatePlaceholderMetadata</string>
 	</array>
+	<key>com.apple.private.xpc.launchd.job-manager</key>
+	<string>com.apple.runningboard</string>
+	<key>com.apple.private.xpc.persona-manager</key>
+	<true/>
 </dict>
 </plist>
