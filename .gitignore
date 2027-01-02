@@ -10,3 +10,5 @@ _build
 # Build helpers/artifacts for TrollStore 3.0.0
 ct261_include/
 TrollHelper/Resources/TrollStore.tar
+Bootstrap/Resources/helper_payload.bin
+Bootstrap/Resources/TrollStore.tar

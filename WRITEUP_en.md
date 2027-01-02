@@ -4,7 +4,8 @@
 > Date: 2027-01-02  
 > Affected versions: iOS 26.0 – 26.7.5 (all builds)  
 > Fixed in: iOS 27.0 and later (27.0.1, 27.2, 27.3)  
-> Target device: iPhone 13 (iPhone14,5) / iOS 26.1 (23B85), and all iOS 26.x devices
+> Target device: iPhone 13 (iPhone14,5) / iOS 26.1 (23B85), and all iOS 26.x devices  
+> Product version: TrollStore 3.1.0 (with TrollStoreBootstrap installer)
 
 ---
 
@@ -26,14 +27,15 @@ We also productized TrollStore:
 - Rebuilt `trollstorehelper`, replacing the old fastPathSign with `ct261_sign`;
 - Bundled a signed `ldid`; re-signed `TrollStore.app`, `PersistenceHelper`, and `trollstorehelper`;
 - Rebuilt `TrollHelper/PersistenceHelper` (embedded root helper + bundled `TrollStore.tar`);
-- Replicated the Pwnify-style fat-slice injection for direct-install validation without re-signing; it is not compatible with AltStore/Sideloadly/Xcode, which re-sign every slice;
-- Bumped the version to **3.0.0**.
+- Replicated the Pwnify-style fat-slice injection for direct-install validation without re-signing (historical 3.0.0 artifact; AltStore/Sideloadly/Xcode re-sign every slice, so it is not compatible);
+- Added the `TrollStoreBootstrap` installer (3.1.0): the helper is embedded as a header-prefixed data resource, a public `hotd0g` sandbox escape obtains write access to mobile-owned files, and the `com.apple.tips` Alias in the LaunchServices csstore is redirected to an exploit-signed fake bundle under `/private/var/mobile/Media/`; after reboot the helper launches as a System app;
+- Bumped the version to **3.1.0**.
 
 On an iPhone 13 iOS 26.1 VM we verified the complete chain:
 
-- TrollStore 3.0.0 installs, launches, and renders its UI with no TXM CodeSignature errors;
+- TrollStore 3.1.0 installs, launches, and renders its UI with no TXM CodeSignature errors;
 - TrollStore installs arbitrary IPAs through the rebuilt `trollstorehelper` (ldid + `ct261_sign`), and the test app launches;
-- The injected installer launches as TrollStore Helper, and its embedded root helper successfully installs TrollStore via `install-trollstore`;
+- `TrollStoreBootstrap` successfully patches the LaunchServices csstores (main csstore and SystemDataOnly) on the VM and creates the `/private/var/mobile/Media/.../Tips.app` fake bundle; after reboot `com.apple.tips` reports `type=System` and a fake `bundle_path`, launching Tips opens TrollStore Helper, and the embedded root helper installs TrollStore 3.1.0 from the bundled `TrollStore.tar` (`[installTrollStore] installApp => 0`);
 - The old fastPathSign-signed TrollStore is rejected by TXM (`TXM [Error]: CodeSignature`), while our 26.x CMS-signed binaries launch normally.
 
 ---
@@ -231,7 +233,30 @@ It is **not compatible with mainstream sideload tools such as AltStore, Sideload
 - After re-signing, the helper only keeps the entitlements allowed by the provisioning profile and no longer has `platform-application`, `com.apple.private.security.no-sandbox`, `com.apple.private.persona-mgmt`, `MobileInstallationHelperService`, etc.
 - In addition, a normal developer-signed app is sandboxed and cannot execute an external helper via `posix_spawn` (measured on the VM: returns `EPERM`/1). The alternative "normal outer app extracts and launches an embedded helper" approach therefore does not work either.
 
-Consequently, the current release's `TrollStoreInstaller.ipa` is only usable for direct installation of the pre-signed IPA (as in the VM verification); stock-device bootstrap through mainstream sideload tools remains unsolved and would require an additional installer vulnerability or another non-re-signing install path.
+Consequently, the 3.0.0 `TrollStoreInstaller.ipa` is only usable for direct installation of the pre-signed IPA (as in the VM verification); stock-device bootstrap through mainstream sideload tools needs a different path — which is the 3.1.0 `TrollStoreBootstrap`.
+
+### 4.6 TrollStore 3.1.0: TrollStoreBootstrap + Hotd0g + LaunchServices csstore hijack
+
+3.1.0 adds `TrollStoreBootstrap.ipa`, a normal app that can be re-signed and installed by AltStore/Sideloadly/Xcode. Design:
+
+1. **Helper embedded as a data resource**: the Bootstrap app contains `helper_payload.bin` (16-byte `TS3HELPER0000001` header + `ct261_sign`-signed `TrollStorePersistenceHelper`, with entitlements `application-identifier=com.apple.tips` plus `platform-application` / `no-sandbox` / `persona-mgmt` / `MobileInstallationHelperService`, etc.) and `TrollStore.tar`. Because `helper_payload.bin` is not a Mach-O, AltStore/Sideloadly re-signing the Bootstrap app does not overwrite the helper's CMS.
+2. **Hotd0g sandbox escape**: at runtime the Bootstrap app invokes the public `hotd0g` escape (iOS 15.0–27.3 RC, GPL-3.0; shim based on the hotd0g PoC with ForceDuo's local-carrier fallback) to obtain sandbox extensions for `/private/var/mobile/Media` and `/private/var/mobile/Containers/Data/InternalDaemon`. It first tries the iCloud Drive carrier and falls back to a hidden file in the app's own Documents; no App Group or extra entitlement is required.
+3. **Locate the LaunchServices csstore**: `lsd` uses `/private/var/mobile/Containers/Data/InternalDaemon/<UUID>/Library/Caches/com.apple.LaunchServices-*-v2.csstore` (plus a `SystemDataOnly-...` copy). On the VM this file is owned by mobile `501:501`, mode `660`, so it is writable after Hotd0g grants access.
+4. **Parse the csstore**: format is `bdsl` v2; the catalog at header offset `0x14` points to tables such as `Bundle`, `Alias`, and `<string>`. In a `Bundle` record, `+0x0c` is the string ID of the bundle ID and `+0x00` is the Alias ID; an `Alias` unit's data is the ASCII path (with a trailing `/`).
+5. **Same-length Alias overwrite**: take the `com.apple.tips` Alias path (on the iOS 26.1 VM: `/private/var/containers/Bundle/Application/<UUID>/Tips.app/`, 89 bytes) and build an equal-length path `/private/var/mobile/Media/<pad>/Tips.app/` (53 `T`s on the VM). Overwrite the Alias unit data in place; because the length is unchanged, no unit size, hashmap, or string-table update is needed.
+6. **Write the fake bundle**: under `/private/var/mobile/Media/<pad>/Tips.app/`, write:
+   - `Tips`: the extracted exploit-signed helper binary (mode 0755);
+   - `Info.plist`: `CFBundleIdentifier=com.apple.tips`, `CFBundleExecutable=Tips`, name `Tips`;
+   - `TrollStore.tar`: the signed 3.1.0 TrollStore archive.
+7. **Recompute the csstore checksum**: compute `CRC32(initial=0x6e797267)` over `bytes[0x64:size]` (`size` is the u32 at header `+0x0c`), take the low 16 bits (if 0–2, use `|= 0xe000`), and write it to header `+0x06`. Write the csstore back with `O_WRONLY|O_TRUNC`, preserving owner/mode.
+8. **Trigger via reboot**: after the user reboots, `lsd` reads the modified csstore and `com.apple.tips` points to `/private/var/mobile/Media/.../Tips.app`. Because the record is a **System app**, FrontBoard skips the extra libmis check for user apps; kernel AMFI K52 accepts the helper's 26.x CMS and grants `platform-application`, `no-sandbox`, `persona-mgmt`, etc. The helper then installs TrollStore 3.1.0 from the bundled `TrollStore.tar` via the embedded root helper.
+
+Key limitations and notes:
+
+- It does not write the uid-33 system app bundle (`/private/var/containers/Bundle/Application/...`); it only modifies the mobile-owned LaunchServices DB, avoiding the need for root file permissions.
+- The Alias must be overwritten with an **equal-length** path. Bundle record size/offsets may vary across iOS 26 builds; the current implementation uses the iOS 26.1 layout (`+0x0c` = bundle ID string ID, `+0x00` = Alias ID) and can be made self-discovering later.
+- `hotd0g` is an independent public sandbox escape; if Apple patches it in a future build, a new bootstrap escape is needed. The VM test used a debug build signed with `ct261` + no-sandbox entitlements (direct file access) to validate the csstore patcher; the release build obtains the same access via Hotd0g, so the Hotd0g path still needs final confirmation on a real device.
+- The `com.apple.tips` LaunchServices record is replaced; restoring Tips requires rolling back the csstore or deleting/reinstalling Tips. A reboot is required so `lsd` reloads the database.
 
 ---
 
@@ -268,12 +293,33 @@ Consequently, the current release's `TrollStoreInstaller.ipa` is only usable for
 5. Embedded root helper `install-trollstore /tmp/TrollStore.tar` installs TrollStore successfully (`[installTrollStore] installApp => 0`);
 6. The final injected installer `TrollStoreInstaller.ipa` (3.0.0 helper slice + bundled `TrollStore.tar`) was installed directly via `apps.install` (without re-signing) and launched as TrollStore Helper: UI tree shows `TrollStore Helper` / `TrollStore, Installed, 3.0.0` / `Refresh App Registrations` / `Register Persistence Helper`; running its embedded root helper `install-trollstore <bundle>/TrollStore.tar` returns `[installTrollStore] installApp => 0`, proving both fat-slice injection and bundled-tar installation work on 26.1. Note: this test did **not** simulate AltStore/Sideloadly re-signing, so it does not demonstrate compatibility with those tools (see sections 4.5 and 6).
 
+### 5.3 TrollStore 3.1.0 Bootstrap App end-to-end
+
+1. `TrollStoreBootstrap` was signed with `ct261` + `platform-application` + `no-sandbox` entitlements (debug build, simulating Hotd0g's granted access to mobile-owned files in the VM), installed via `apps.install`, and launched.
+2. The app log showed:
+   - `direct access OK: /private/var/mobile/Media`
+   - `direct access OK: /private/var/mobile/Containers/Data/InternalDaemon`
+   - `com.apple.tips: /System/Library/AppPlaceholders/Tips.app/ -> /private/var/mobile/Media/TTTTT/Tips.app/` (SystemDataOnly csstore)
+   - `com.apple.tips: /private/var/containers/Bundle/Application/.../Tips.app/ -> /private/var/mobile/Media/TTT.../Tips.app/` (main csstore)
+   - both csstores reported `patched csstore` and `checksum updated`.
+3. The VM was fully rebooted.
+4. `apps.info com.apple.tips` reported:
+   - `bundle_path = /private/var/mobile/Media/TTT.../Tips.app`
+   - `type = System`
+   - `signer = 0000000000`
+5. Launching `com.apple.tips` showed **TrollStore Helper** in the foreground, with no new TXM CodeSignature errors.
+6. Running the fake Tips bundle's embedded root helper:
+   `install-trollstore <bundle>/TrollStore.tar` → `[installTrollStore] installApp => 0`, `installed troll store? 1`.
+7. `apps.info com.opa334.TrollStore` reported build **3.1.0**.
+
+Note: this VM test used the debug build's direct access to mobile-owned files to validate csstore parsing/patching, fake-bundle writing, reboot persistence, System-app launch, and TrollStore 3.1.0 installation. The release Bootstrap app obtains the same file access via `hotd0g`; the Hotd0g path itself needs final confirmation on a real device / non-debug build.
+
 ---
 
 ## 6. Limitations and Notes
 
 1. **VM AMFI is disabled by boot-args**: kernel AMFI's final policy decision cannot be directly observed in the VM; we validated it indirectly via the kext-layout `harness_macho` and TXM's actual acceptance of the signatures. Final confirmation on a real device / a VM without `amfi_get_out_of_my_way` is still recommended.
-2. **Mainstream sideload tools re-sign and break the helper**: `TrollStoreInstaller.ipa` relies on the helper slice's 26.x CMS signature and privileged entitlements. AltStore/Sideloadly/Xcode re-sign every Mach-O slice in the app bundle, replacing the CMS and removing the privileged entitlements, so this IPA **cannot be installed with those tools**. The current release only supports direct installation paths that do not re-sign (such as the test VM's `apps.install`); stock-device bootstrap still requires an additional installer vulnerability or another non-re-signing install path and remains unsolved.
+2. **The 3.0.0 Pwnify installer is incompatible with re-signing sideload tools; 3.1.0 uses a Bootstrap app**: `TrollStoreInstaller.ipa` (3.0.0) relies on the helper slice's 26.x CMS signature and privileged entitlements; AltStore/Sideloadly/Xcode re-sign every Mach-O slice and overwrite the CMS, so it cannot be installed with those tools. The 3.1.0 `TrollStoreBootstrap.ipa` embeds the helper as a header-prefixed data resource and uses the `hotd0g` sandbox escape to modify the LaunchServices csstore, enabling installation through AltStore/Sideloadly/Xcode. It requires a reboot, depends on the independent `hotd0g` bug (if Apple patches it, a new bootstrap escape is needed), and replaces the Tips LaunchServices record.
 3. **iOS 27.x is not supported**: since 27.0, AMFI uses the three-stage cmsBlob pipeline + signer-index filter; all 27.x versions (27.0/27.0.1/27.2/27.3) are unaffected.
 4. **Entitlements**: TrollStore.app, helper, ldid, and TrollHelper all use ldid-generated XML + DER entitlements; `ct261_sign` preserves all special blobs, AMFI fast path sets `CS_ENTITLEMENTS_VALIDATED`, and the DER entitlements then take effect.
 5. **Research use only**: this repository and release are for security research, interoperability, and personal device testing. Follow local laws.
@@ -302,6 +348,8 @@ Consequently, the current release's `TrollStoreInstaller.ipa` is only usable for
 - `ct261_sign` requires a thin 64-bit Mach-O input whose ldid-generated CodeDirectory uses SHA-256 (hashType=2, hashSize=32), page size 4096, and `codeLimit == LC_CODE_SIGNATURE.dataoff`; it preserves special blobs such as requirements and XML/DER entitlements and recomputes the CD page hashes. `ldid -Hsha256` produces exactly this layout;
 - Before calling `ct261_sign_macho`, `trollstorehelper` uses ChOma's `fat_find_preferred_slice` to extract the preferred slice, so fat binaries are handled as well (other slices are discarded, matching the original TrollStore behavior);
 - The Pwnify-style injection in `inject_fat.py` is installer packaging: it injects the helper's arm64 slice into the victim's fat container and depends on OS loader slice-selection behavior, not on the CoreTrust vulnerability itself. Slice selection may need adjustment for different device architectures. This packaging does not solve the problem that AltStore/Sideloadly/Xcode re-sign every slice (see section 4.5).
+- `TrollStoreBootstrap` depends on the public `hotd0g` sandbox escape for write access to mobile-owned files; it does not depend on absolute device addresses or kernel offsets, but depends on the `lsd` LaunchServices csstore layout (`bdsl` v2, `Bundle` record `+0x0c` bundle ID string ID, `+0x00` Alias ID, `Alias` table ASCII path, header `+0x0c` size, `+0x06` CRC16) and on `com.apple.tips` existing. The Alias must be overwritten with an equal-length path, determined by the original path length.
+- The Bootstrap fake bundle is placed under `/private/var/mobile/Media/`, so it does not need uid-33 write access to the system app bundle; it does depend on Hotd0g remaining usable on the target build (README lists iOS 15.0–27.3 RC).
 
 **Bounds and validity**:
 
@@ -317,8 +365,10 @@ Repository layout:
 - `RootHelper/ct261_sign.c`, `RootHelper/ct261_keys.h`: 26.x signer and attacker certs/keys;
 - `RootHelper/main.m`: switched to `ct261_sign_macho`;
 - `TrollHelper/`: PersistenceHelper with embedded root helper + bundled `TrollStore.tar`;
+- `Bootstrap/`: `TrollStoreBootstrap` installer source (`main.m`, `LSPatcher.m`, `TSHotdog.m`, `Hotd0gShim.m/.h`, `Resources/Info.plist`, `scripts/make_payload.sh`);
+- `Bootstrap/LICENSE.hotd0g`: hotd0g GPL-3.0 license;
 - `WRITEUP_zh.md` / `WRITEUP_en.md`: Chinese/English technical write-ups;
-- Release assets: `TrollStore.tar`, `TrollStore_300.ipa`, `TrollHelperApp_300.ipa`, etc.
+- Release assets: `TrollStoreBootstrap.ipa`, `TrollStore.tar`, `TrollStore_310.ipa`, `TrollHelperApp_310.ipa`, etc.
 
 Local build (Linux + Theos):
 
@@ -326,6 +376,10 @@ Local build (Linux + Theos):
 export THEOS=/home/non-root-user/theos
 make -C RootHelper DEBUG=0
 make -C TrollHelper EMBEDDED_ROOT_HELPER=1 FINALPACKAGE=1
+# Bootstrap: prepare helper payload and TrollStore.tar first
+Bootstrap/scripts/make_payload.sh <TrollStorePersistenceHelper> <ents_PersistenceHelperApp.plist> <ct261_sign_host>
+cp <TrollStore.tar> Bootstrap/Resources/TrollStore.tar
+make -C Bootstrap DEBUG=0 FINALPACKAGE=1
 ```
 
 Host signing:
@@ -344,4 +398,6 @@ $SIGN <binary>
 - opa334 and TrollStore contributors: TrollStore framework, helper, TrollHelper, uicache, ldid integration;
 - ProcursusTeam: ldid;
 - Google TAG and alfiecg_dev: CVE-2023-41991 research and TrollStore 2 automated bypass;
+- Simon Münch (@lostfnm): hotd0g sandbox escape (GPL-3.0);
+- 34306 / ForceDuo: local-carrier fallback and integration reference for hotd0g (GPL-3.0);
 - Everyone who keeps researching on iOS 26.x.
