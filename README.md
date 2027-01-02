@@ -15,6 +15,8 @@ Detailed technical write-ups:
 
 ## Installing TrollStore
 
+> **No installation method for non-jailbroken devices is currently available.** There is currently no supported way to install TrollStore on a stock (non-jailbroken) iOS device. Only jailbroken devices are supported; see below.
+
 ### Jailbroken iOS 26.x devices
 
 Use **`TrollStoreInstaller_JB.ipa`** (or `TrollHelperApp_312.ipa`):
@@ -26,28 +28,14 @@ Use **`TrollStoreInstaller_JB.ipa`** (or `TrollHelperApp_312.ipa`):
 
 > Do **not** install this IPA through AltStore/Sideloadly/Xcode; those tools re-sign the binary and strip the privileged entitlements, so the embedded root helper cannot run. This installer is for iOS 26.x; older iOS versions need legacy TrollStore 2.
 
-### Stock (non-jailbroken) iOS 26 devices
-
-On a stock iOS 26 device, sideload **`TrollStoreBootstrap.ipa`** with AltStore, Sideloadly, SideStore, or Xcode (any normal developer certificate). Then:
-
-1. Open **TrollStore Bootstrap** on the device.
-2. Let it patch LaunchServices (it uses the public `hotd0g` sandbox escape to reach mobile-owned files and redirects `com.apple.tips` to an exploit-signed helper bundle under `/private/var/MobileSoftwareUpdate/MobileAsset/AssetsV2/`).
-3. Reboot the device.
-4. Open the **Tips** app. It is now the exploit-signed TrollStore Helper running as a System app.
-5. Tap **Install TrollStore**. The helper uses the bundled `TrollStore.tar` and embedded root helper to install TrollStore 3.1.2.
-6. Open TrollStore and install any IPA; `trollstorehelper` re-signs apps with `ldid -Hsha256` + the iOS 26.x CoreTrust CMS signature.
-
-> **Note:** The bootstrap app embeds the exploit-signed helper as an obfuscated data resource (not a Mach-O slice), so AltStore/Sideloadly re-signing does not destroy the helper's CoreTrust signature. The sandbox escape is a separate public bug (`hotd0g`, iOS 15.0–27.3 RC); if Apple patches it in a future build, a new bootstrap escape would be needed. The patch replaces the LaunchServices record for Tips; to restore Tips, revert the csstore change or reinstall Tips.
-
 Release assets:
 
-- `TrollStoreBootstrap.ipa` – bootstrap app to sideload with AltStore/Sideloadly/Xcode
-- `TrollStore.tar` – TrollStore 3.1.2 app archive (used by the bootstrap helper / updates)
+- `TrollStore.tar` – TrollStore 3.1.2 app archive (used by the installer and updates)
 - `TrollStore_312.ipa` – TrollStore 3.1.2 app bundle as an IPA
 - `TrollHelperApp_312.ipa` – TrollStore Helper / PersistenceHelper with embedded root helper and bundled `TrollStore.tar`
 - `TrollStoreInstaller_JB.ipa` – jailbroken-device installer (same TrollHelper mechanism, display name “TrollStore Installer”)
 
-Legacy direct-install artifact (only for VM/direct installation without re-signing, **not** compatible with AltStore/Sideloadly/Xcode): `TrollStoreInstaller.ipa` from the 3.0.0 release.
+There is no non-jailbroken installation method. Legacy direct-install artifacts (such as the 3.0.0 `TrollStoreInstaller.ipa`) are for VM/direct testing only and are not supported on stock devices.
 
 For a full explanation of the vulnerability, version bounds (iOS 26.0–26.7.5 vulnerable, iOS 27.0 first fixed), and the productization pipeline, see the write-ups above.
 
@@ -152,17 +140,7 @@ Afterwards you can use the [spawnRoot function in TSUtil.m](./Shared/TSUtil.m#L7
 
 To compile TrollStore, ensure [theos](https://theos.dev/docs/installation) is installed. Additionaly ensure [brew](https://brew.sh/) is installed and install [libarchive](https://formulae.brew.sh/formula/libarchive) from brew.
 
-To build the 3.1.2 Bootstrap app:
-
-```bash
-export THEOS=/home/non-root-user/theos
-# prepare helper_payload.bin (signed with ct261, application-identifier=com.apple.tips)
-Bootstrap/scripts/make_payload.sh <TrollStorePersistenceHelper> <ents_PersistenceHelperApp.plist> <ct261_sign_host>
-cp <TrollStore.tar> Bootstrap/Resources/TrollStore.tar
-make -C Bootstrap DEBUG=0 FINALPACKAGE=1
-```
-
-`Bootstrap/Hotd0gShim.m/.h` is derived from hotd0g (GPL-3.0); see `Bootstrap/LICENSE.hotd0g`.
+The experimental `Bootstrap/` source remains in the repository for research only; it is not a working installation method and is not shipped in releases.
 
 ## Credits and Further Reading
 
